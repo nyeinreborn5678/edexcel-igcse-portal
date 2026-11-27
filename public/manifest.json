@@ -1,0 +1,18 @@
+{
+  "name": "Edexcel IGCSE (9-1) Study Portal",
+  "short_name": "Edexcel IGCSE",
+  "description": "Pearson Edexcel International GCSE (9-1) Study Portal by Nyein Thu Aye",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

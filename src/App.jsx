@@ -6,6 +6,8 @@ import {
   Monitor, Briefcase, GraduationCap, Lightbulb, AlertCircle, Plus,
   UserPlus, BookPlus, X
 } from 'lucide-react';
+import 'katex/dist/katex.min.css';
+import FormattedTutorMessage from './components/FormattedTutorMessage';
 
 // Pre-configured Google Apps Script Web App Backend URL
 const DEFAULT_SCRIPT_URL =
@@ -1095,13 +1097,17 @@ export default function App() {
               {chatHistory.map((msg, idx) => (
                 <div
                   key={idx}
-                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-line ${
+                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                     msg.role === 'user'
-                      ? 'ml-auto bg-blue-600 text-white shadow-sm'
+                      ? 'ml-auto bg-blue-600 text-white shadow-sm whitespace-pre-line'
                       : 'bg-white border border-slate-200 text-slate-800 shadow-sm'
                   }`}
                 >
-                  {msg.text}
+                  {msg.role === 'user' ? (
+                    msg.text
+                  ) : (
+                    <FormattedTutorMessage content={msg.text} />
+                  )}
                 </div>
               ))}
 

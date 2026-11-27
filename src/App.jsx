@@ -74,6 +74,16 @@ async function requestBackend(params, targetUrl = DEFAULT_SCRIPT_URL) {
   }
 }
 
+function formatSummaryNotes(text = '') {
+  return String(text)
+    .replace(/\r\n/g, '\n')
+    // Start numbered items like " 2. Prime Numbers..." on a new paragraph with spacing
+    .replace(/(\S)\s+(\d+\.\s+)/g, '$1\n\n$2')
+    // Collapse 3+ newlines into a clean double newline
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export default function App() {
   const [scriptUrl, setScriptUrl] = useState(
     () => localStorage.getItem('edexcel_script_url') || DEFAULT_SCRIPT_URL
@@ -883,12 +893,19 @@ export default function App() {
 
                 {/* Summary Notes */}
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
                     Summary Notes
                   </h3>
-                  <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
-                    {selectedLesson.Summary_Notes}
-                  </p>
+                  <div className="space-y-3.5 text-sm text-slate-800 leading-loose">
+                    {formatSummaryNotes(selectedLesson.Summary_Notes)
+                      .split(/\n\s*\n/)
+                      .filter(Boolean)
+                      .map((block, index) => (
+                        <p key={index} className="whitespace-pre-line">
+                          {block}
+                        </p>
+                      ))}
+                  </div>
                 </div>
 
                 {/* Examiner Tip */}
@@ -899,7 +916,7 @@ export default function App() {
                       <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
                         Pearson Edexcel Examiner Tip
                       </h4>
-                      <p className="text-xs text-amber-900 mt-1 leading-relaxed">
+                      <p className="text-xs text-amber-900 mt-1.5 leading-loose">
                         {selectedLesson.Examiner_Tip}
                       </p>
                     </div>

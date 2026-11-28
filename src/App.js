@@ -83,6 +83,14 @@ function formatSummaryNotes(text = '') {
     .trim();
 }
 
+function formatExamSeriesLabel(series = '') {
+  const raw = String(series || '').trim();
+  if (!raw) return '';
+  const isoMatch = raw.match(/^(\d{4}-\d{2}-\d{2})T/);
+  if (isoMatch) return isoMatch[1];
+  return raw;
+}
+
 export default function App() {
   const [scriptUrl, setScriptUrl] = useState(
     () => localStorage.getItem('edexcel_script_url') || DEFAULT_SCRIPT_URL
@@ -109,6 +117,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('home');
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [selectedLesson, setSelectedLesson] = useState(null);
+  const [paperSubjectCode, setPaperSubjectCode] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
   const [completedLessons, setCompletedLessons] = useState(() => {
@@ -239,6 +248,7 @@ export default function App() {
           setTutorSubject(firstSub);
           setGenSubject(firstSub);
           setNewLesson((prev) => ({ ...prev, subjectId: data.subjects[0].Subject_ID }));
+          setPaperSubjectCode((prev) => prev || String(data.subjects[0].Subject_Code || data.subjects[0].Subject_ID || '').trim());
         }
         if (data.lessons && data.lessons.length > 0) {
           setGenLessonId(data.lessons[0].Lesson_ID);
@@ -265,6 +275,7 @@ export default function App() {
     setPortalData(null);
     setSelectedSubject(null);
     setSelectedLesson(null);
+    setPaperSubjectCode('');
     setActiveTab('home');
   };
 
@@ -478,7 +489,6 @@ export default function App() {
     );
   }, [portalData, selectedLesson]);
 
-  // Strict per-topic/lesson slide filtering: only display slides matching the active topic/lesson
   const lessonSlides = useMemo(() => {
     const allSlides = Array.isArray(portalData?.slides) ? portalData.slides : [];
     if (!selectedLesson) return [];
@@ -507,17 +517,54 @@ export default function App() {
     });
   }, [portalData, selectedLesson]);
 
-  const filteredPapers = useMemo(() => {
+  const availablePaperSubjects = useMemo(() => {
     if (!portalData) return [];
-    return portalData.pastPapers.filter((p) => {
-      const q = searchQuery.toLowerCase();
+    const subjects = Array.isArray(portalData.subjects) ? portalData.subjects : [];
+    if (subjects.length > 0) {
+      return subjects
+        .map((s) => ({
+          code: String(s.Subject_Code || s.Subject_ID || '').trim(),
+          name: String(s.Subject_Name || s.Subject_Code || s.Subject_ID || '').trim()
+        }))
+        .filter((s) => s.code);
+    }
+    const codes = Array.from(
+      new Set(
+        (portalData.pastPapers || [])
+          .map((p) => String(p.Subject_ID || '').trim())
+          .filter(Boolean)
+      )
+    );
+    return codes.map((code) => ({ code, name: code }));
+  }, [portalData]);
+
+  const activePaperSubject = useMemo(() => {
+    if (selectedSubject?.Subject_Code || selectedSubject?.Subject_ID) {
+      return String(selectedSubject.Subject_Code || selectedSubject.Subject_ID).trim().toUpperCase();
+    }
+    if (paperSubjectCode) {
+      return String(paperSubjectCode).trim().toUpperCase();
+    }
+    if (availablePaperSubjects.length > 0) {
+      return availablePaperSubjects[0].code.toUpperCase();
+    }
+    return '';
+  }, [selectedSubject, paperSubjectCode, availablePaperSubjects]);
+
+  // Strict per-subject paper filtering: never mix multiple subjects together
+  const filteredPapers = useMemo(() => {
+    if (!portalData || !activePaperSubject) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return (portalData.pastPapers || []).filter((p) => {
+      const pSub = String(p.Subject_ID || '').trim().toUpperCase();
+      if (pSub !== activePaperSubject) return false;
+      if (!q) return true;
       return (
-        String(p.Subject_ID).toLowerCase().includes(q) ||
-        String(p.Title).toLowerCase().includes(q) ||
-        String(p.Exam_Series).toLowerCase().includes(q)
+        String(p.Title || '').toLowerCase().includes(q) ||
+        String(p.Exam_Series || '').toLowerCase().includes(q)
       );
     });
-  }, [portalData, searchQuery]);
+  }, [portalData, activePaperSubject, searchQuery]);
 
   if (!portalData) {
     return (
@@ -693,6 +740,7 @@ export default function App() {
                         onClick={() => {
                           setSelectedSubject(sub);
                           setSelectedLesson(null);
+                          setPaperSubjectCode(String(sub.Subject_Code || sub.Subject_ID || '').trim());
                         }}
                         className="bg-white border border-slate-200 hover:border-blue-400 rounded-2xl p-4 text-left shadow-sm transition group"
                       >
@@ -895,7 +943,6 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Only renders when slides match the selected topic/lesson */}
                 <SlidesSection slides={lessonSlides} compact />
 
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
@@ -904,7 +951,9 @@ export default function App() {
                   </h3>
                   <div className="space-y-3.5 text-sm text-slate-800 leading-loose">
                     {formatSummaryNotes(selectedLesson.Summary_Notes)
-                      .split(/\n\s*\n/)
+                      .split(/
+\s*
+/)
                       .filter(Boolean)
                       .map((block, index) => (
                         <p key={index} className="whitespace-pre-line">
@@ -1009,15 +1058,47 @@ export default function App() {
 
         {activeTab === 'papers' && (
           <div className="space-y-4">
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-              <h2 className="text-base font-bold text-slate-900 mb-3">
-                Pearson Edexcel Past Papers & Mark Schemes
-              </h2>
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Pearson Edexcel Past Papers & Mark Schemes
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Select a subject below to view past papers strictly for that subject.
+                </p>
+              </div>
+
+              {availablePaperSubjects.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {availablePaperSubjects.map((sub) => {
+                    const isActive = activePaperSubject === sub.code.toUpperCase();
+                    return (
+                      <button
+                        key={sub.code}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSubject(null);
+                          setSelectedLesson(null);
+                          setPaperSubjectCode(sub.code);
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                          isActive
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-blue-400'
+                        }`}
+                      >
+                        {sub.code} • {sub.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                 <input
                   type="text"
-                  placeholder="Search by subject code (e.g. 4CH1, 4BS1) or year..."
+                  placeholder={`Search ${activePaperSubject || 'selected subject'} paper title or exam series...`}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
@@ -1027,18 +1108,18 @@ export default function App() {
 
             {filteredPapers.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-500">
-                No past papers match your search.
+                No past papers available for {activePaperSubject || 'this subject'}.
               </div>
             ) : (
               <div className="space-y-3">
-                {filteredPapers.map((paper) => (
+                {filteredPapers.map((paper, pIdx) => (
                   <div
-                    key={paper.Paper_ID}
+                    key={paper.Paper_ID || `${activePaperSubject}-${pIdx}`}
                     className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3"
                   >
                     <div>
                       <span className="text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">
-                        {paper.Subject_ID} • {paper.Exam_Series}
+                        {paper.Subject_ID} • {formatExamSeriesLabel(paper.Exam_Series)}
                       </span>
                       <h3 className="font-bold text-sm text-slate-900 mt-1.5">{paper.Title}</h3>
                     </div>

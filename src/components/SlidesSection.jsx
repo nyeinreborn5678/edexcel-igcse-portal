@@ -26,6 +26,16 @@ export const SAMPLE_SLIDES = [
   },
 ];
 
+function isPdfLikeUrl(url = "") {
+  const lower = String(url || "").trim().toLowerCase();
+  if (!lower) return false;
+  return (
+    lower.includes(".pdf") ||
+    lower.includes("application/pdf") ||
+    lower.includes("mime=pdf")
+  );
+}
+
 export function normalizeSlideEmbedUrl(url = "") {
   const trimmed = String(url || "").trim();
   if (!trimmed) return "";
@@ -33,8 +43,15 @@ export function normalizeSlideEmbedUrl(url = "") {
   // Fix malformed "...trueembed?..." if present
   const cleaned = trimmed.replace(/trueembed\?/i, "true/embed?");
 
-  // Preserve published or embed links as-is
-  if (/^https:\/\/docs\.google\.com\/presentation\/d\/(e\/)?[^/]+\/(pubembed|embed)/i.test(cleaned)) {
+  // Preserve already-normalized Slides embed / pubembed / Drive preview links
+  if (
+    /^https:\/\/docs\.google\.com\/presentation\/d\/(e\/)?[^/]+\/(pubembed|embed)/i.test(
+      cleaned
+    ) ||
+    /^https:\/\/drive\.google\.com\/(file\/d\/[^/]+\/preview|open\?.*id=)/i.test(
+      cleaned
+    )
+  ) {
     return cleaned;
   }
 
@@ -46,11 +63,33 @@ export function normalizeSlideEmbedUrl(url = "") {
     return `https://docs.google.com/presentation/d/${slideMatch[1]}/embed?start=false&loop=false&delayms=3000`;
   }
 
+  // Convert Google Drive /file/d/<ID>/view or /edit links (including PDFs in Drive) to /preview
+  const driveFileMatch = cleaned.match(
+    /^https:\/\/drive\.google\.com\/file\/d\/([a-zA-Z0-9-_]+)/
+  );
+  if (driveFileMatch) {
+    return `https://drive.google.com/file/d/${driveFileMatch[1]}/preview`;
+  }
+
+  // Convert Google Drive ?id=<ID> links to /preview
+  const driveIdMatch = cleaned.match(
+    /^https:\/\/drive\.google\.com\/.*[?&]id=([a-zA-Z0-9-_]+)/
+  );
+  if (driveIdMatch) {
+    return `https://drive.google.com/file/d/${driveIdMatch[1]}/preview`;
+  }
+
+  // Direct non-Drive .pdf URLs often fail or download inside iframes; return empty
+  // so the UI opens them cleanly via externalUrl ("Open Full" / "Open in New Tab").
+  if (isPdfLikeUrl(cleaned)) {
+    return "";
+  }
+
   return cleaned;
 }
 
 export default function SlidesSection({
-  slides = SAMPLE_SLIDES,
+  slides = [],
   compact = false,
 }) {
   const [activeSlideId, setActiveSlideId] = useState(null);
@@ -100,8 +139,10 @@ export default function SlidesSection({
         {validSlides.map((slide, index) => {
           const slideKey = slide.id || `${slide.title || "slide"}-${index}`;
           const isOpen = activeSlideId === slideKey;
-          const resolvedEmbedUrl = normalizeSlideEmbedUrl(slide.embedUrl);
-          const resolvedExternalUrl = slide.externalUrl || resolvedEmbedUrl;
+          const rawCandidateUrl = slide.embedUrl || slide.externalUrl || "";
+          const resolvedEmbedUrl = normalizeSlideEmbedUrl(slide.embedUrl || slide.externalUrl);
+          const resolvedExternalUrl = slide.externalUrl || slide.embedUrl || "";
+          const isPdfDirect = isPdfLikeUrl(rawCandidateUrl) && !resolvedEmbedUrl;
           const reloadCount = reloadKeys[slideKey] || 0;
 
           return (
@@ -144,7 +185,7 @@ export default function SlidesSection({
                       rel="noopener noreferrer"
                       className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 transition"
                     >
-                      Open Full
+                      {isPdfDirect ? "Open PDF" : "Open Full"}
                     </a>
                   )}
                 </div>
@@ -167,7 +208,7 @@ export default function SlidesSection({
 
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-1 text-[11px] text-slate-600">
                     <span>
-                      Trouble viewing in the embedded player? Reload or open directly in Google Slides.
+                      Trouble viewing in the embedded player? Reload or open directly in a new tab.
                     </span>
                     <div className="flex items-center gap-2 shrink-0">
                       <button
@@ -186,7 +227,7 @@ export default function SlidesSection({
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-500 font-semibold transition"
                         >
-                          <span>Open in Google Slides</span>
+                          <span>Open in New Tab</span>
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       )}

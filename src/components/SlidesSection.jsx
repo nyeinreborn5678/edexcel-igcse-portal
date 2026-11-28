@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ExternalLink, RotateCw } from "lucide-react";
 
 export const SAMPLE_SLIDES = [
   {
@@ -32,6 +33,11 @@ export function normalizeSlideEmbedUrl(url = "") {
   // Fix malformed "...trueembed?..." if present
   const cleaned = trimmed.replace(/trueembed\?/i, "true/embed?");
 
+  // Preserve published or embed links as-is
+  if (/^https:\/\/docs\.google\.com\/presentation\/d\/(e\/)?[^/]+\/(pubembed|embed)/i.test(cleaned)) {
+    return cleaned;
+  }
+
   // Convert Google Slides /edit or /view links to /embed
   const slideMatch = cleaned.match(
     /^https:\/\/docs\.google\.com\/presentation\/d\/([a-zA-Z0-9-_]+)/
@@ -48,6 +54,7 @@ export default function SlidesSection({
   compact = false,
 }) {
   const [activeSlideId, setActiveSlideId] = useState(null);
+  const [reloadKeys, setReloadKeys] = useState({});
 
   const validSlides = Array.isArray(slides)
     ? slides.filter((s) => s && (s.embedUrl || s.externalUrl))
@@ -59,6 +66,13 @@ export default function SlidesSection({
 
   const handleToggleSlide = (id) => {
     setActiveSlideId((prev) => (prev === id ? null : id));
+  };
+
+  const handleReloadSlide = (slideKey) => {
+    setReloadKeys((prev) => ({
+      ...prev,
+      [slideKey]: (prev[slideKey] || 0) + 1,
+    }));
   };
 
   return (
@@ -88,6 +102,7 @@ export default function SlidesSection({
           const isOpen = activeSlideId === slideKey;
           const resolvedEmbedUrl = normalizeSlideEmbedUrl(slide.embedUrl);
           const resolvedExternalUrl = slide.externalUrl || resolvedEmbedUrl;
+          const reloadCount = reloadKeys[slideKey] || 0;
 
           return (
             <div
@@ -137,9 +152,10 @@ export default function SlidesSection({
 
               {/* Only mounts iframe while open; unmounts when closed to free memory */}
               {isOpen && resolvedEmbedUrl && (
-                <div className="border-t border-slate-200 bg-slate-100 p-3">
+                <div className="border-t border-slate-200 bg-slate-100 p-3 space-y-2.5">
                   <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950">
                     <iframe
+                      key={`${slideKey}-${reloadCount}`}
                       src={resolvedEmbedUrl}
                       title={slide.title || `Presentation ${index + 1}`}
                       loading="lazy"
@@ -147,6 +163,34 @@ export default function SlidesSection({
                       referrerPolicy="no-referrer-when-downgrade"
                       className="w-full h-full border-0"
                     />
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-1 text-[11px] text-slate-600">
+                    <span>
+                      Trouble viewing in the embedded player? Reload or open directly in Google Slides.
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleReloadSlide(slideKey)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-semibold transition cursor-pointer"
+                      >
+                        <RotateCw className="w-3 h-3" />
+                        <span>Reload Embed</span>
+                      </button>
+
+                      {resolvedExternalUrl && (
+                        <a
+                          href={resolvedExternalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-500 font-semibold transition"
+                        >
+                          <span>Open in Google Slides</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}

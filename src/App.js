@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 import FormattedTutorMessage from './components/FormattedTutorMessage';
+import SlidesSection, { SAMPLE_SLIDES } from './components/SlidesSection';
 
 // Pre-configured Google Apps Script Web App Backend URL
 const DEFAULT_SCRIPT_URL =
@@ -77,9 +78,7 @@ async function requestBackend(params, targetUrl = DEFAULT_SCRIPT_URL) {
 function formatSummaryNotes(text = '') {
   return String(text)
     .replace(/\r\n/g, '\n')
-    // Start numbered items like " 2. Prime Numbers..." on a new paragraph with spacing
     .replace(/(\S)\s+(\d+\.\s+)/g, '$1\n\n$2')
-    // Collapse 3+ newlines into a clean double newline
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
@@ -99,7 +98,6 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [authError, setAuthError] = useState('');
 
-  // Track known Student IDs to prevent duplicate entries in Add Student
   const [knownStudentIds, setKnownStudentIds] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('edexcel_known_student_ids') || '["ADMIN01"]');
@@ -183,7 +181,6 @@ export default function App() {
     return String(role).trim().toLowerCase() === 'admin';
   }, [portalData]);
 
-  // Combined existing Student IDs (normalized uppercase)
   const existingIdSet = useMemo(() => {
     const set = new Set((knownStudentIds || []).map((id) => String(id).trim().toUpperCase()));
     if (portalData?.student?.studentId) {
@@ -198,7 +195,6 @@ export default function App() {
     return set;
   }, [knownStudentIds, portalData]);
 
-  // Auto-login if session exists
   useEffect(() => {
     if (studentId && pin && !portalData) {
       fetchPortalData(studentId, pin, scriptUrl);
@@ -474,7 +470,7 @@ export default function App() {
     }
   };
 
-  // Filtered lessons & papers
+  // Filtered lessons, slides & papers
   const subjectLessons = useMemo(() => {
     if (!portalData || !selectedSubject) return [];
     return portalData.lessons
@@ -488,6 +484,32 @@ export default function App() {
       (q) => String(q.Lesson_ID).trim() === String(selectedLesson.Lesson_ID).trim()
     );
   }, [portalData, selectedLesson]);
+
+  const lessonSlides = useMemo(() => {
+    const sheetSlides = Array.isArray(portalData?.slides) ? portalData.slides : [];
+    const sourceSlides = sheetSlides.length > 0 ? sheetSlides : SAMPLE_SLIDES;
+
+    if (!selectedLesson) return sourceSlides;
+
+    const currentLessonId = String(selectedLesson.Lesson_ID || '').trim().toLowerCase();
+    const currentSubjectId = String(
+      selectedLesson.Subject_ID || selectedSubject?.Subject_ID || ''
+    )
+      .trim()
+      .toLowerCase();
+
+    const matchedByLesson = sourceSlides.filter(
+      (s) => s.lessonId && String(s.lessonId).trim().toLowerCase() === currentLessonId
+    );
+    if (matchedByLesson.length > 0) return matchedByLesson;
+
+    const matchedBySubject = sourceSlides.filter(
+      (s) => s.subjectId && String(s.subjectId).trim().toLowerCase() === currentSubjectId
+    );
+    if (matchedBySubject.length > 0) return matchedBySubject;
+
+    return sheetSlides.length > 0 ? [] : SAMPLE_SLIDES;
+  }, [portalData, selectedLesson, selectedSubject]);
 
   const filteredPapers = useMemo(() => {
     if (!portalData) return [];
@@ -792,7 +814,7 @@ export default function App() {
               </div>
             )}
 
-            {/* Level 3: Detailed Lesson View + Quiz */}
+            {/* Level 3: Detailed Lesson View + Slides + Quiz */}
             {selectedSubject && selectedLesson && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -890,6 +912,9 @@ export default function App() {
                     </a>
                   )}
                 </div>
+
+                {/* Lazy / On-Demand Lecture Slides Section */}
+                <SlidesSection slides={lessonSlides} compact />
 
                 {/* Summary Notes */}
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">

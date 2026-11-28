@@ -951,9 +951,7 @@ export default function App() {
                   </h3>
                   <div className="space-y-3.5 text-sm text-slate-800 leading-loose">
                     {formatSummaryNotes(selectedLesson.Summary_Notes)
-                      .split(/
-\s*
-/)
+                      .split(/\n\s*\n/)
                       .filter(Boolean)
                       .map((block, index) => (
                         <p key={index} className="whitespace-pre-line">

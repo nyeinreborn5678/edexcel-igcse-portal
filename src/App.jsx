@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 import FormattedTutorMessage from './components/FormattedTutorMessage';
-import SlidesSection, { SAMPLE_SLIDES } from './components/SlidesSection';
+import SlidesSection from './components/SlidesSection';
 
 // Pre-configured Google Apps Script Web App Backend URL
 const DEFAULT_SCRIPT_URL =
@@ -106,13 +106,11 @@ export default function App() {
     }
   });
 
-  // Navigation & View States
-  const [activeTab, setActiveTab] = useState('home'); // home | papers | tutor | profile
+  const [activeTab, setActiveTab] = useState('home');
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [selectedLesson, setSelectedLesson] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Progress Tracking
   const [completedLessons, setCompletedLessons] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('edexcel_completed_lessons') || '[]');
@@ -121,12 +119,10 @@ export default function App() {
     }
   });
 
-  // Quiz States
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
 
-  // AI Tutor States
-  const [aiProvider, setAiProvider] = useState('gemini'); // gemini | openrouter
+  const [aiProvider, setAiProvider] = useState('gemini');
   const [tutorSubject, setTutorSubject] = useState('4CH1 - Chemistry');
   const [tutorQuestion, setTutorQuestion] = useState('');
   const [chatHistory, setChatHistory] = useState([
@@ -137,7 +133,6 @@ export default function App() {
   ]);
   const [tutorLoading, setTutorLoading] = useState(false);
 
-  // AI Quiz Generator Modal States (Admin)
   const [showQuizGenModal, setShowQuizGenModal] = useState(false);
   const [genProvider, setGenProvider] = useState('gemini');
   const [genSubject, setGenSubject] = useState('4CH1 - Chemistry');
@@ -147,9 +142,8 @@ export default function App() {
   const [genLoading, setGenLoading] = useState(false);
   const [genStatus, setGenStatus] = useState('');
 
-  // Teacher Admin Modal States (Admin)
   const [showAdminModal, setShowAdminModal] = useState(false);
-  const [adminMode, setAdminMode] = useState('addStudent'); // addStudent | addLesson
+  const [adminMode, setAdminMode] = useState('addStudent');
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminStatus, setAdminStatus] = useState('');
   const [adminError, setAdminError] = useState('');
@@ -470,7 +464,6 @@ export default function App() {
     }
   };
 
-  // Filtered lessons, slides & papers
   const subjectLessons = useMemo(() => {
     if (!portalData || !selectedSubject) return [];
     return portalData.lessons
@@ -485,31 +478,34 @@ export default function App() {
     );
   }, [portalData, selectedLesson]);
 
+  // Strict per-topic/lesson slide filtering: only display slides matching the active topic/lesson
   const lessonSlides = useMemo(() => {
-    const sheetSlides = Array.isArray(portalData?.slides) ? portalData.slides : [];
-    const sourceSlides = sheetSlides.length > 0 ? sheetSlides : SAMPLE_SLIDES;
+    const allSlides = Array.isArray(portalData?.slides) ? portalData.slides : [];
+    if (!selectedLesson) return [];
 
-    if (!selectedLesson) return sourceSlides;
+    const targetLessonId = String(selectedLesson.Lesson_ID || '').trim().toLowerCase();
+    const targetLessonTitle = String(selectedLesson.Lesson_Title || '').trim().toLowerCase();
 
-    const currentLessonId = String(selectedLesson.Lesson_ID || '').trim().toLowerCase();
-    const currentSubjectId = String(
-      selectedLesson.Subject_ID || selectedSubject?.Subject_ID || ''
-    )
-      .trim()
-      .toLowerCase();
+    return allSlides.filter((slide) => {
+      if (!slide) return false;
+      const slideLessonId = String(
+        slide.lessonId || slide.Lesson_ID || slide.topicId || slide.Topic_ID || ''
+      )
+        .trim()
+        .toLowerCase();
+      const slideTitle = String(slide.title || slide.Title || '').trim().toLowerCase();
 
-    const matchedByLesson = sourceSlides.filter(
-      (s) => s.lessonId && String(s.lessonId).trim().toLowerCase() === currentLessonId
-    );
-    if (matchedByLesson.length > 0) return matchedByLesson;
+      if (targetLessonId && slideLessonId) {
+        return slideLessonId === targetLessonId;
+      }
 
-    const matchedBySubject = sourceSlides.filter(
-      (s) => s.subjectId && String(s.subjectId).trim().toLowerCase() === currentSubjectId
-    );
-    if (matchedBySubject.length > 0) return matchedBySubject;
+      if (!slideLessonId && targetLessonTitle && slideTitle) {
+        return slideTitle === targetLessonTitle;
+      }
 
-    return sheetSlides.length > 0 ? [] : SAMPLE_SLIDES;
-  }, [portalData, selectedLesson, selectedSubject]);
+      return false;
+    });
+  }, [portalData, selectedLesson]);
 
   const filteredPapers = useMemo(() => {
     if (!portalData) return [];
@@ -523,9 +519,6 @@ export default function App() {
     });
   }, [portalData, searchQuery]);
 
-  // ==========================================
-  // LOGIN SCREEN (STUDENT VERIFICATION)
-  // ==========================================
   if (!portalData) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-5">
@@ -613,12 +606,8 @@ export default function App() {
     );
   }
 
-  // ==========================================
-  // AUTHENTICATED PORTAL VIEW
-  // ==========================================
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 pb-24 flex flex-col">
-      {/* Top Header */}
       <header className="bg-slate-900 text-white px-4 py-3.5 sticky top-0 z-30 shadow-md">
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -674,12 +663,9 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content Container */}
       <main className="max-w-2xl w-full mx-auto px-4 pt-5 flex-1">
-        {/* ==================== HOME TAB ==================== */}
         {activeTab === 'home' && (
           <>
-            {/* Level 1: Subject Grid */}
             {!selectedSubject && (
               <div className="space-y-4">
                 <div className="bg-gradient-to-r from-slate-900 to-blue-900 text-white rounded-2xl p-5 shadow-sm">
@@ -731,7 +717,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Level 2: Subject Lessons List */}
             {selectedSubject && !selectedLesson && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
@@ -814,7 +799,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Level 3: Detailed Lesson View + Slides + Quiz */}
             {selectedSubject && selectedLesson && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -857,7 +841,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Lesson Header Card */}
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
                   <div className="flex items-center gap-2 text-xs">
                     <span className="font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-md">
@@ -873,7 +856,6 @@ export default function App() {
                   </p>
                 </div>
 
-                {/* Video & PDF Resource Buttons */}
                 {selectedLesson.Video_URL && (
                   <a
                     href={selectedLesson.Video_URL}
@@ -913,10 +895,9 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Lazy / On-Demand Lecture Slides Section */}
+                {/* Only renders when slides match the selected topic/lesson */}
                 <SlidesSection slides={lessonSlides} compact />
 
-                {/* Summary Notes */}
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
                     Summary Notes
@@ -933,7 +914,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Examiner Tip */}
                 {selectedLesson.Examiner_Tip && (
                   <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
                     <Lightbulb className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -948,7 +928,6 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Practice Quiz Section */}
                 {lessonQuizzes.length > 0 && (
                   <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
                     <div className="flex items-center justify-between">
@@ -1028,7 +1007,6 @@ export default function App() {
           </>
         )}
 
-        {/* ==================== PAST PAPERS TAB ==================== */}
         {activeTab === 'papers' && (
           <div className="space-y-4">
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
@@ -1104,7 +1082,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ==================== AI TUTOR TAB ==================== */}
         {activeTab === 'tutor' && (
           <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col h-[72vh]">
             <div className="p-4 bg-slate-900 text-white space-y-2.5">
@@ -1180,7 +1157,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ==================== PROFILE TAB ==================== */}
         {activeTab === 'profile' && (
           <div className="space-y-4">
             <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
@@ -1251,7 +1227,6 @@ export default function App() {
         )}
       </main>
 
-      {/* AI Quiz Generator Modal (Admin Only) */}
       {showQuizGenModal && isAdmin && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
           <div className="bg-white border border-slate-200 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
@@ -1353,7 +1328,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Teacher Admin Modal (Admin Only) */}
       {showAdminModal && isAdmin && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
           <div className="bg-white border border-slate-200 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
@@ -1607,7 +1581,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Bottom Navigation Bar */}
       <nav className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 shadow-lg">
         <div className="max-w-2xl mx-auto grid grid-cols-4">
           {[

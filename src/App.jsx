@@ -83,6 +83,36 @@ function formatSummaryNotes(text = '') {
     .trim();
 }
 
+function prepareMathContent(text = '') {
+  let out = formatSummaryNotes(text);
+  if (!out) return '';
+
+  // Convert plain-text physics/math notations outside existing $...$ blocks
+  // without touching existing LaTeX expressions
+  const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
+  return segments
+    .map((seg) => {
+      if (!seg || seg.startsWith('$')) return seg;
+      let s = seg;
+      // Common physics/math symbols
+      s = s.replace(/\bDelta\s*([A-Za-z]+)/g, '$\\Delta $1$');
+      s = s.replace(/Δ/g, '$\\Delta$');
+      s = s.replace(/\btheta\b/g, '$\\theta$');
+      s = s.replace(/\blambda\b/g, '$\\lambda$');
+      s = s.replace(/\bmu\b/g, '$\\mu$');
+      s = s.replace(/\bohm\b/gi, '$\\Omega$');
+      // Caret powers like v^2, u^2, x^2, m/s^2, 10^-3
+      s = s.replace(/\b([A-Za-z0-9]+)\^(\{[^}]+\}|-?\d+)/g, (_, base, exp) => {
+        const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
+        return `$${base}^${cleanExp}$`;
+      });
+      // Merge adjacent inline math segments like $v^{2}$$=$$u^{2}$ into cleaner inline expressions
+      s = s.replace(/\$\s*\$/g, ' ');
+      return s;
+    })
+    .join('');
+}
+
 function formatExamSeriesLabel(series = '') {
   const raw = String(series || '').trim();
   if (!raw) return '';
@@ -991,13 +1021,13 @@ export default function App() {
                     Summary Notes
                   </h3>
                   <div className="space-y-3.5 text-sm text-slate-800 leading-loose">
-                    {formatSummaryNotes(selectedLesson.Summary_Notes)
+                    {prepareMathContent(selectedLesson.Summary_Notes)
                       .split(/\n\s*\n/)
                       .filter(Boolean)
                       .map((block, index) => (
-                        <p key={index} className="whitespace-pre-line">
-                          {block}
-                        </p>
+                        <div key={index} className="leading-relaxed">
+                          <FormattedTutorMessage content={block} />
+                        </div>
                       ))}
                   </div>
                 </div>
@@ -1005,13 +1035,13 @@ export default function App() {
                 {selectedLesson.Examiner_Tip && (
                   <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
                     <Lightbulb className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
                         Pearson Edexcel Examiner Tip
                       </h4>
-                      <p className="text-xs text-amber-900 mt-1.5 leading-loose">
-                        {selectedLesson.Examiner_Tip}
-                      </p>
+                      <div className="text-xs text-amber-900 mt-1.5 leading-loose">
+                        <FormattedTutorMessage content={prepareMathContent(selectedLesson.Examiner_Tip)} />
+                      </div>
                     </div>
                   </div>
                 )}

@@ -91,6 +91,32 @@ function formatExamSeriesLabel(series = '') {
   return raw;
 }
 
+function parseWorksheetItems(rawValue = '') {
+  const raw = String(rawValue || '').trim();
+  if (!raw) return [];
+
+  // Split by pipe, newline, or comma followed by whitespace/URL/label
+  const parts = raw
+    .split(/\s*(?:\||\r?\n|,(?=\s*(?:https?:\/\/|[^,\s:|]+\s*:)))\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  return parts.map((entry, idx) => {
+    const labeledMatch = entry.match(/^([^:]+?):\s*(https?:\/\/\S+)$/i);
+    if (labeledMatch) {
+      return {
+        label: labeledMatch[1].trim(),
+        url: labeledMatch[2].trim()
+      };
+    }
+
+    return {
+      label: parts.length > 1 ? `Worksheet PDF ${idx + 1}` : 'Worksheet PDF',
+      url: entry
+    };
+  });
+}
+
 export default function App() {
   const [scriptUrl, setScriptUrl] = useState(
     () => localStorage.getItem('edexcel_script_url') || DEFAULT_SCRIPT_URL
@@ -517,6 +543,10 @@ export default function App() {
     });
   }, [portalData, selectedLesson]);
 
+  const worksheetItems = useMemo(() => {
+    return parseWorksheetItems(selectedLesson?.Worksheet_PDF_URL);
+  }, [selectedLesson]);
+
   const availablePaperSubjects = useMemo(() => {
     if (!portalData) return [];
     const subjects = Array.isArray(portalData.subjects) ? portalData.subjects : [];
@@ -918,30 +948,41 @@ export default function App() {
                   </a>
                 )}
 
-                <div className="grid grid-cols-2 gap-3">
-                  {selectedLesson.Worksheet_PDF_URL && (
-                    <a
-                      href={selectedLesson.Worksheet_PDF_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="bg-white border border-slate-200 hover:border-blue-400 rounded-2xl p-3.5 text-xs font-semibold text-slate-800 flex items-center gap-2 shadow-sm"
-                    >
-                      <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                      <span>Worksheet PDF</span>
-                    </a>
-                  )}
-                  {selectedLesson.Mark_Scheme_URL && (
-                    <a
-                      href={selectedLesson.Mark_Scheme_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="bg-white border border-slate-200 hover:border-emerald-400 rounded-2xl p-3.5 text-xs font-semibold text-slate-800 flex items-center gap-2 shadow-sm"
-                    >
-                      <Award className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>Mark Scheme PDF</span>
-                    </a>
-                  )}
-                </div>
+                {(worksheetItems.length > 0 || selectedLesson.Mark_Scheme_URL) && (
+                  <div className="space-y-3">
+                    {worksheetItems.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {worksheetItems.map((ws, idx) => (
+                          <a
+                            key={`${ws.url}-${idx}`}
+                            href={ws.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="bg-white border border-slate-200 hover:border-blue-400 rounded-2xl p-3.5 text-xs font-semibold text-slate-800 flex items-center justify-between gap-2 shadow-sm transition"
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                              <span className="truncate">{ws.label}</span>
+                            </span>
+                            <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    {selectedLesson.Mark_Scheme_URL && (
+                      <a
+                        href={selectedLesson.Mark_Scheme_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="w-full sm:w-auto inline-flex bg-white border border-slate-200 hover:border-emerald-400 rounded-2xl p-3.5 text-xs font-semibold text-slate-800 items-center gap-2 shadow-sm transition"
+                      >
+                        <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>Mark Scheme PDF</span>
+                      </a>
+                    )}
+                  </div>
+                )}
 
                 <SlidesSection slides={lessonSlides} compact />
 

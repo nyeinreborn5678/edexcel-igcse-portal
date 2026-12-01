@@ -113,6 +113,31 @@ function prepareMathContent(text = '') {
     .join('');
 }
 
+function stripRepeatedWelcomeGreeting(text = '', alreadyGreeted = false) {
+  let out = String(text || '').trim();
+  if (!out) return '';
+
+  // Remove repeated welcome/intro banner sentences once the conversation has already started
+  const welcomePatterns = [
+    /(?:^|\n+)Hello!\s*Welcome to your Pearson Edexcel International GCSE \(9-1\)[^\n.]*(?:session with Instructor Nyein Thu Aye\.?\s*)?(?:I(?:'m| am) here to help you master key definitions and concepts to secure top marks in your examinations\.?\s*)?/gi,
+    /(?:^|\n+)Welcome to your Pearson Edexcel International GCSE \(9[–-]1\)[^\n.]*(?:session with Instructor Nyein Thu Aye\.?\s*)?/gi
+  ];
+
+  if (alreadyGreeted) {
+    for (const pat of welcomePatterns) {
+      out = out.replace(pat, '\n').trim();
+    }
+  } else {
+    // Even on the first reply, collapse accidental duplicate identical welcome sentences if repeated back-to-back
+    out = out.replace(
+      /(Hello!\s*Welcome to your Pearson Edexcel International GCSE \(9-1\)[^\n.]*(?:session with Instructor Nyein Thu Aye\.?\s*)?(?:I(?:'m| am) here to help you master key definitions and concepts to secure top marks in your examinations\.?\s*)?)(?:\s*\1)+/gi,
+      '$1'
+    ).trim();
+  }
+
+  return out.replace(/^\n{2,}/, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function formatExamSeriesLabel(series = '') {
   const raw = String(series || '').trim();
   if (!raw) return '';
@@ -365,11 +390,15 @@ export default function App() {
         },
         scriptUrl
       );
+      const priorAssistantCount = chatHistory.filter((m) => m.role === 'assistant').length;
+      const rawAnswer = data.success ? data.answer : data.message || 'Unable to generate response.';
+      const cleanAnswer = stripRepeatedWelcomeGreeting(rawAnswer, priorAssistantCount >= 1);
+
       setChatHistory((prev) => [
         ...prev,
         {
           role: 'assistant',
-          text: data.success ? data.answer : data.message || 'Unable to generate response.'
+          text: cleanAnswer
         }
       ]);
     } catch {

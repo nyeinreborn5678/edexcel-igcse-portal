@@ -4,7 +4,7 @@ import {
   PlayCircle, ExternalLink, Search, ChevronLeft, Award, ShieldCheck,
   Send, Loader2, HelpCircle, Calculator, Zap, FlaskConical, Dna,
   Monitor, Briefcase, GraduationCap, Lightbulb, AlertCircle, Plus,
-  UserPlus, BookPlus, X
+  UserPlus, BookPlus, X, Bell, Megaphone
 } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 import FormattedTutorMessage from './components/FormattedTutorMessage';
@@ -192,6 +192,22 @@ function formatExamSeriesLabel(series = '') {
   return raw;
 }
 
+function isAnnouncementActive(item = {}) {
+  const raw = item.Active ?? item.active ?? true;
+  if (typeof raw === 'boolean') return raw;
+  const str = String(raw).trim().toLowerCase();
+  return str !== 'false' && str !== '0' && str !== 'no' && str !== 'archived';
+}
+
+function getAnnouncementKey(item = {}, index = 0) {
+  return String(
+    item.Announcement_ID ||
+      item.announcement_id ||
+      item.id ||
+      `${item.Title || item.title || 'notice'}-${item.Created_At || item.created_at || index}`
+  ).trim();
+}
+
 function parseWorksheetItems(rawValue = '') {
   const raw = String(rawValue || '').trim();
   if (!raw) return [];
@@ -239,6 +255,15 @@ export default function App() {
       return ['ADMIN01'];
     }
   });
+
+  const [readAnnouncementIds, setReadAnnouncementIds] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('edexcel_read_announcements') || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [showAnnouncementsPanel, setShowAnnouncementsPanel] = useState(false);
 
   const [activeTab, setActiveTab] = useState('home');
   const [selectedSubject, setSelectedSubject] = useState(null);
@@ -305,10 +330,69 @@ export default function App() {
     examinerTip: ''
   });
 
+  const [newAnnouncement, setNewAnnouncement] = useState({
+    announcementId: '',
+    type: 'Announcement',
+    subjectId: 'ALL',
+    title: '',
+    message: '',
+    targetLink: '',
+    createdAt: new Date().toISOString().slice(0, 10),
+    active: 'TRUE'
+  });
+
   const isAdmin = useMemo(() => {
     const role = portalData?.student?.role || portalData?.role || '';
     return String(role).trim().toLowerCase() === 'admin';
   }, [portalData]);
+
+  const activeAnnouncements = useMemo(() => {
+    const raw =
+      portalData?.announcements ||
+      portalData?.notifications ||
+      [];
+    if (!Array.isArray(raw)) return [];
+
+    const allowed = String(portalData?.student?.allowedSubjects || 'ALL')
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    const hasAllAccess = allowed.length === 0 || allowed.includes('ALL');
+
+    return raw
+      .filter((item) => {
+        if (!item || !isAnnouncementActive(item)) return false;
+        const sub = String(item.Subject_ID || item.subject_id || 'ALL').trim().toUpperCase();
+        if (!sub || sub === 'ALL' || hasAllAccess || isAdmin) return true;
+        return allowed.includes(sub);
+      })
+      .slice(0, 10);
+  }, [portalData, isAdmin]);
+
+  const readAnnouncementSet = useMemo(
+    () => new Set((readAnnouncementIds || []).map((id) => String(id).trim())),
+    [readAnnouncementIds]
+  );
+
+  const unreadAnnouncementsCount = useMemo(() => {
+    return activeAnnouncements.filter(
+      (item, idx) => !readAnnouncementSet.has(getAnnouncementKey(item, idx))
+    ).length;
+  }, [activeAnnouncements, readAnnouncementSet]);
+
+  const markAnnouncementRead = (key) => {
+    if (!key || readAnnouncementSet.has(key)) return;
+    const next = Array.from(new Set([...readAnnouncementSet, key]));
+    setReadAnnouncementIds(next);
+    localStorage.setItem('edexcel_read_announcements', JSON.stringify(next));
+  };
+
+  const markAllAnnouncementsRead = () => {
+    const keys = activeAnnouncements.map((item, idx) => getAnnouncementKey(item, idx));
+    const next = Array.from(new Set([...readAnnouncementSet, ...keys]));
+    setReadAnnouncementIds(next);
+    localStorage.setItem('edexcel_read_announcements', JSON.stringify(next));
+  };
 
   const existingIdSet = useMemo(() => {
     const set = new Set((knownStudentIds || []).map((id) => String(id).trim().toUpperCase()));
@@ -402,6 +486,7 @@ export default function App() {
     setSelectedSubject(null);
     setSelectedLesson(null);
     setPaperSubjectCode('');
+    setShowAnnouncementsPanel(false);
     setActiveTab('home');
   };
 
@@ -534,6 +619,9 @@ export default function App() {
 
     try {
       const normalizedId = newStudent.newStudentId.trim().toUpperCase();
+      const annId =
+        newAnnouncement.announcementId.trim() ||
+        `ANN-${String(Date.now()).slice(-4)}`;
       const params =
         adminMode === 'addStudent'
           ? {
@@ -548,6 +636,21 @@ export default function App() {
               allowedSubjects: newStudent.allowedSubjects.trim() || 'ALL',
               expiryDate: newStudent.expiryDate.trim(),
               notes: newStudent.notes.trim()
+            }
+          : adminMode === 'addAnnouncement'
+          ? {
+              action: 'adminAction',
+              subAction: 'addAnnouncement',
+              adminId: studentId.trim(),
+              adminPin: pin.trim(),
+              announcementId: annId,
+              type: newAnnouncement.type.trim() || 'Announcement',
+              subjectId: (newAnnouncement.subjectId || 'ALL').trim().toUpperCase() || 'ALL',
+              title: newAnnouncement.title.trim(),
+              message: newAnnouncement.message.trim(),
+              targetLink: newAnnouncement.targetLink.trim(),
+              createdAt: newAnnouncement.createdAt.trim() || new Date().toISOString().slice(0, 10),
+              active: newAnnouncement.active
             }
           : {
               action: 'adminAction',
@@ -585,6 +688,28 @@ export default function App() {
             expiryDate: '2027-12-31',
             notes: 'Added via Teacher Admin'
           });
+        } else if (adminMode === 'addAnnouncement') {
+          const createdItem = {
+            Announcement_ID: annId,
+            Type: newAnnouncement.type.trim() || 'Announcement',
+            Subject_ID: (newAnnouncement.subjectId || 'ALL').trim().toUpperCase() || 'ALL',
+            Title: newAnnouncement.title.trim(),
+            Message: newAnnouncement.message.trim(),
+            Target_Link: newAnnouncement.targetLink.trim(),
+            Created_At: newAnnouncement.createdAt.trim() || new Date().toISOString().slice(0, 10),
+            Active: newAnnouncement.active
+          };
+          setPortalData((prev) => ({
+            ...prev,
+            announcements: [createdItem, ...(prev?.announcements || [])]
+          }));
+          setNewAnnouncement((prev) => ({
+            ...prev,
+            announcementId: '',
+            title: '',
+            message: '',
+            targetLink: ''
+          }));
         } else {
           setNewLesson((prev) => ({
             ...prev,
@@ -693,7 +818,6 @@ export default function App() {
     return '';
   }, [selectedSubject, paperSubjectCode, availablePaperSubjects]);
 
-  // Strict per-subject paper filtering: never mix multiple subjects together
   const filteredPapers = useMemo(() => {
     if (!portalData || !activePaperSubject) return [];
     const q = searchQuery.trim().toLowerCase();
@@ -711,7 +835,6 @@ export default function App() {
     });
   }, [portalData, activePaperSubject, searchQuery]);
 
-  // Group filtered papers by year (e.g. 2025, 2024) into one card/box per year
   const papersByYear = useMemo(() => {
     const groups = new Map();
     filteredPapers.forEach((paper) => {
@@ -844,6 +967,20 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowAnnouncementsPanel((prev) => !prev)}
+              title="Notifications & Announcements"
+              className="relative p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadAnnouncementsCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                  {unreadAnnouncementsCount > 9 ? '9+' : unreadAnnouncementsCount}
+                </span>
+              )}
+            </button>
+
             {isAdmin && (
               <>
                 <button
@@ -897,6 +1034,122 @@ export default function App() {
                     Select a subject below to access chapter notes, video lessons, worksheets, and practice quizzes.
                   </p>
                 </div>
+
+                {(showAnnouncementsPanel || unreadAnnouncementsCount > 0 || activeAnnouncements.length > 0) && (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Megaphone className="w-4 h-4 text-blue-600" />
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                          Lesson Updates & Announcements
+                        </h3>
+                        {unreadAnnouncementsCount > 0 && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">
+                            {unreadAnnouncementsCount} New
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {unreadAnnouncementsCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={markAllAnnouncementsRead}
+                            className="text-[11px] font-semibold text-blue-600 hover:underline"
+                          >
+                            Mark all read
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowAnnouncementsPanel((prev) => !prev)}
+                          className="text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+                        >
+                          {showAnnouncementsPanel ? 'Hide' : 'Toggle'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {activeAnnouncements.length === 0 ? (
+                      <p className="text-xs text-slate-500 py-1">
+                        No active announcements right now.
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {(showAnnouncementsPanel ? activeAnnouncements : activeAnnouncements.slice(0, 3)).map(
+                          (item, idx) => {
+                            const key = getAnnouncementKey(item, idx);
+                            const isUnread = !readAnnouncementSet.has(key);
+                            const noticeType = String(item.Type || item.type || 'Announcement').trim();
+                            const subCode = String(item.Subject_ID || item.subject_id || 'ALL').trim();
+                            const dateLabel = formatExamSeriesLabel(item.Created_At || item.created_at || '');
+                            const linkUrl = String(item.Target_Link || item.target_link || '').trim();
+
+                            return (
+                              <div
+                                key={key}
+                                onClick={() => markAnnouncementRead(key)}
+                                className={`p-3 rounded-xl border transition cursor-pointer ${
+                                  isUnread
+                                    ? 'bg-blue-50/60 border-blue-200'
+                                    : 'bg-slate-50 border-slate-200/80'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                                        noticeType.toLowerCase() === 'lesson'
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : 'bg-amber-100 text-amber-800'
+                                      }`}
+                                    >
+                                      {noticeType}
+                                    </span>
+                                    {subCode && (
+                                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200/80 text-slate-700">
+                                        {subCode}
+                                      </span>
+                                    )}
+                                    {isUnread && (
+                                      <span className="w-2 h-2 rounded-full bg-blue-600 inline-block" />
+                                    )}
+                                  </div>
+                                  {dateLabel && (
+                                    <span className="text-[10px] text-slate-400">{dateLabel}</span>
+                                  )}
+                                </div>
+
+                                <p className="text-xs font-bold text-slate-900 mt-1.5">
+                                  {item.Title || item.title}
+                                </p>
+                                {(item.Message || item.message) && (
+                                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                                    {item.Message || item.message}
+                                  </p>
+                                )}
+                                {linkUrl && (
+                                  <a
+                                    href={linkUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      markAnnouncementRead(key);
+                                    }}
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline mt-1.5"
+                                  >
+                                    <span>Open Link</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </div>
+                            );
+                          }
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   {portalData.subjects.map((sub) => {
@@ -1673,6 +1926,21 @@ export default function App() {
               >
                 <BookPlus className="w-3.5 h-3.5" /> Publish Lesson
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminMode('addAnnouncement');
+                  setAdminStatus('');
+                  setAdminError('');
+                }}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 ${
+                  adminMode === 'addAnnouncement'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                <Megaphone className="w-3.5 h-3.5" /> Notice
+              </button>
             </div>
 
             <form onSubmit={handleAdminSubmit} className="space-y-3">
@@ -1746,6 +2014,78 @@ export default function App() {
                         type="date"
                         value={newStudent.expiryDate}
                         onChange={(e) => setNewStudent({ ...newStudent, expiryDate: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : adminMode === 'addAnnouncement' ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Type</label>
+                      <select
+                        value={newAnnouncement.type}
+                        onChange={(e) => setNewAnnouncement({ ...newAnnouncement, type: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                      >
+                        <option value="Announcement">Announcement</option>
+                        <option value="Lesson">Lesson Update</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Subject ID</label>
+                      <input
+                        type="text"
+                        value={newAnnouncement.subjectId}
+                        onChange={(e) => setNewAnnouncement({ ...newAnnouncement, subjectId: e.target.value })}
+                        placeholder="ALL or 4BS1, 4AC1"
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Title</label>
+                    <input
+                      type="text"
+                      required
+                      value={newAnnouncement.title}
+                      onChange={(e) => setNewAnnouncement({ ...newAnnouncement, title: e.target.value })}
+                      placeholder="e.g. 4BS1 June 2025 Past Papers Added"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Message</label>
+                    <textarea
+                      rows={2}
+                      required
+                      value={newAnnouncement.message}
+                      onChange={(e) => setNewAnnouncement({ ...newAnnouncement, message: e.target.value })}
+                      placeholder="Write update details for students..."
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Target Link (Optional)</label>
+                      <input
+                        type="url"
+                        value={newAnnouncement.targetLink}
+                        onChange={(e) => setNewAnnouncement({ ...newAnnouncement, targetLink: e.target.value })}
+                        placeholder="https://..."
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Date</label>
+                      <input
+                        type="date"
+                        value={newAnnouncement.createdAt}
+                        onChange={(e) => setNewAnnouncement({ ...newAnnouncement, createdAt: e.target.value })}
                         className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
                       />
                     </div>
@@ -1870,6 +2210,8 @@ export default function App() {
                   </>
                 ) : adminMode === 'addStudent' ? (
                   'Add Student to Sheet'
+                ) : adminMode === 'addAnnouncement' ? (
+                  'Publish Announcement'
                 ) : (
                   'Publish Lesson to Sheet'
                 )}

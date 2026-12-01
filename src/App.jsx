@@ -113,11 +113,11 @@ function prepareMathContent(text = '') {
     .join('');
 }
 
-function stripRepeatedWelcomeGreeting(text = '', alreadyGreeted = false) {
+function normalizeTutorBannerPhrases(text = '', alreadyGreeted = false) {
   let out = String(text || '').trim();
   if (!out) return '';
 
-  // Remove repeated welcome/intro banner sentences once the conversation has already started
+  // 1. Opening welcome lines: remove once already greeted, or deduplicate if repeated back-to-back
   const welcomePatterns = [
     /(?:^|\n+)Hello!\s*Welcome to your Pearson Edexcel International GCSE \(9-1\)[^\n.]*(?:session with Instructor Nyein Thu Aye\.?\s*)?(?:I(?:'m| am) here to help you master key definitions and concepts to secure top marks in your examinations\.?\s*)?/gi,
     /(?:^|\n+)Welcome to your Pearson Edexcel International GCSE \(9[–-]1\)[^\n.]*(?:session with Instructor Nyein Thu Aye\.?\s*)?/gi
@@ -128,9 +128,22 @@ function stripRepeatedWelcomeGreeting(text = '', alreadyGreeted = false) {
       out = out.replace(pat, '\n').trim();
     }
   } else {
-    // Even on the first reply, collapse accidental duplicate identical welcome sentences if repeated back-to-back
     out = out.replace(
       /(Hello!\s*Welcome to your Pearson Edexcel International GCSE \(9-1\)[^\n.]*(?:session with Instructor Nyein Thu Aye\.?\s*)?(?:I(?:'m| am) here to help you master key definitions and concepts to secure top marks in your examinations\.?\s*)?)(?:\s*\1)+/gi,
+      '$1'
+    ).trim();
+  }
+
+  // 2. Closing sign-off lines (e.g., "Keep up the fantastic work in Instructor Nyein Thu Aye's class! Let me know if you would like to try a practice question together."):
+  // remove on subsequent replies once the conversation has already greeted/started, or collapse back-to-back duplicates
+  const closingPattern =
+    /(?:^|\n+)Keep up the (?:fantastic|great|wonderful|good) work in Instructor Nyein Thu Aye's class!?(?:\s*Let me know if you would like to try a practice question together\.?)?/gi;
+
+  if (alreadyGreeted) {
+    out = out.replace(closingPattern, '\n').trim();
+  } else {
+    out = out.replace(
+      /(Keep up the (?:fantastic|great|wonderful|good) work in Instructor Nyein Thu Aye's class!?(?:\s*Let me know if you would like to try a practice question together\.?)?)(?:\s*\1)+/gi,
       '$1'
     ).trim();
   }
@@ -392,7 +405,7 @@ export default function App() {
       );
       const priorAssistantCount = chatHistory.filter((m) => m.role === 'assistant').length;
       const rawAnswer = data.success ? data.answer : data.message || 'Unable to generate response.';
-      const cleanAnswer = stripRepeatedWelcomeGreeting(rawAnswer, priorAssistantCount >= 1);
+      const cleanAnswer = normalizeTutorBannerPhrases(rawAnswer, priorAssistantCount >= 1);
 
       setChatHistory((prev) => [
         ...prev,

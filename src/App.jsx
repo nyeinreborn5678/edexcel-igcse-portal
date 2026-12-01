@@ -87,26 +87,21 @@ function prepareMathContent(text = '') {
   let out = formatSummaryNotes(text);
   if (!out) return '';
 
-  // Convert plain-text physics/math notations outside existing $...$ blocks
-  // without touching existing LaTeX expressions
   const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
   return segments
     .map((seg) => {
       if (!seg || seg.startsWith('$')) return seg;
       let s = seg;
-      // Common physics/math symbols
       s = s.replace(/\bDelta\s*([A-Za-z]+)/g, '$\\Delta $1$');
       s = s.replace(/Δ/g, '$\\Delta$');
       s = s.replace(/\btheta\b/g, '$\\theta$');
       s = s.replace(/\blambda\b/g, '$\\lambda$');
       s = s.replace(/\bmu\b/g, '$\\mu$');
       s = s.replace(/\bohm\b/gi, '$\\Omega$');
-      // Caret powers like v^2, u^2, x^2, m/s^2, 10^-3
       s = s.replace(/\b([A-Za-z0-9]+)\^(\{[^}]+\}|-?\d+)/g, (_, base, exp) => {
         const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
         return `$${base}^${cleanExp}$`;
       });
-      // Merge adjacent inline math segments like $v^{2}$$=$$u^{2}$ into cleaner inline expressions
       s = s.replace(/\$\s*\$/g, ' ');
       return s;
     })
@@ -117,7 +112,6 @@ function normalizeTutorBannerPhrases(text = '', alreadyGreeted = false) {
   let out = String(text || '').trim();
   if (!out) return '';
 
-  // 1. Opening welcome lines: remove once already greeted, or deduplicate if repeated back-to-back
   const welcomePatterns = [
     /(?:^|\n+)Hello!\s*Welcome to your Pearson Edexcel International GCSE \(9-1\)[^\n.]*(?:session with Instructor Nyein Thu Aye\.?\s*)?(?:I(?:'m| am) here to help you master key definitions and concepts to secure top marks in your examinations\.?\s*)?/gi,
     /(?:^|\n+)Welcome to your Pearson Edexcel International GCSE \(9[–-]1\)[^\n.]*(?:session with Instructor Nyein Thu Aye\.?\s*)?/gi
@@ -134,8 +128,6 @@ function normalizeTutorBannerPhrases(text = '', alreadyGreeted = false) {
     ).trim();
   }
 
-  // 2. Closing sign-off lines (e.g., "Keep up the fantastic work in Instructor Nyein Thu Aye's class! Let me know if you would like to try a practice question together."):
-  // remove on subsequent replies once the conversation has already greeted/started, or collapse back-to-back duplicates
   const closingPattern =
     /(?:^|\n+)Keep up the (?:fantastic|great|wonderful|good) work in Instructor Nyein Thu Aye's class!?(?:\s*Let me know if you would like to try a practice question together\.?)?/gi;
 
@@ -151,6 +143,47 @@ function normalizeTutorBannerPhrases(text = '', alreadyGreeted = false) {
   return out.replace(/^\n{2,}/, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+function extractPaperYear(paper = {}) {
+  const candidates = [
+    paper.Exam_Series,
+    paper.exam_series,
+    paper.Paper_ID,
+    paper.paper_id,
+    paper.Title,
+    paper.title
+  ];
+  for (const val of candidates) {
+    const str = String(val || '');
+    const m = str.match(/(?:^|[^0-9])(20\d{2})(?:[^0-9]|$)/);
+    if (m) return m[1];
+  }
+  return 'Other';
+}
+
+function getPaperSubjectCode(paper = {}) {
+  return String(
+    paper.Subject_ID ||
+      paper.Subject_Code ||
+      paper.subjectId ||
+      paper.subject_id ||
+      paper.subjectCode ||
+      paper.subject_code ||
+      ''
+  )
+    .trim()
+    .toUpperCase();
+}
+
+function getAllPastPapers(portalData) {
+  if (!portalData) return [];
+  const raw =
+    portalData.pastPapers ||
+    portalData.past_papers ||
+    portalData.papers ||
+    [];
+  return Array.isArray(raw) ? raw : [];
+}
+
 function formatExamSeriesLabel(series = '') {
   const raw = String(series || '').trim();
   if (!raw) return '';
@@ -163,7 +196,6 @@ function parseWorksheetItems(rawValue = '') {
   const raw = String(rawValue || '').trim();
   if (!raw) return [];
 
-  // Split by pipe, newline, or comma followed by whitespace/URL/label
   const parts = raw
     .split(/\s*(?:\||\r?\n|,(?=\s*(?:https?:\/\/|[^,\s:|]+\s*:)))\s*/)
     .map((part) => part.trim())
@@ -622,22 +654,30 @@ export default function App() {
   const availablePaperSubjects = useMemo(() => {
     if (!portalData) return [];
     const subjects = Array.isArray(portalData.subjects) ? portalData.subjects : [];
-    if (subjects.length > 0) {
-      return subjects
-        .map((s) => ({
-          code: String(s.Subject_Code || s.Subject_ID || '').trim(),
-          name: String(s.Subject_Name || s.Subject_Code || s.Subject_ID || '').trim()
-        }))
-        .filter((s) => s.code);
-    }
-    const codes = Array.from(
-      new Set(
-        (portalData.pastPapers || [])
-          .map((p) => String(p.Subject_ID || '').trim())
-          .filter(Boolean)
-      )
+    const allPapers = getAllPastPapers(portalData);
+    const paperCodes = Array.from(
+      new Set(allPapers.map((p) => getPaperSubjectCode(p)).filter(Boolean))
     );
-    return codes.map((code) => ({ code, name: code }));
+
+    if (subjects.length > 0) {
+      const mapByCode = new Map();
+      subjects.forEach((s) => {
+        const code = String(s.Subject_Code || s.Subject_ID || '').trim();
+        if (!code) return;
+        mapByCode.set(code.toUpperCase(), {
+          code,
+          name: String(s.Subject_Name || code).trim()
+        });
+      });
+      paperCodes.forEach((code) => {
+        if (!mapByCode.has(code)) {
+          mapByCode.set(code, { code, name: code });
+        }
+      });
+      return Array.from(mapByCode.values());
+    }
+
+    return paperCodes.map((code) => ({ code, name: code }));
   }, [portalData]);
 
   const activePaperSubject = useMemo(() => {
@@ -657,16 +697,45 @@ export default function App() {
   const filteredPapers = useMemo(() => {
     if (!portalData || !activePaperSubject) return [];
     const q = searchQuery.trim().toLowerCase();
-    return (portalData.pastPapers || []).filter((p) => {
-      const pSub = String(p.Subject_ID || '').trim().toUpperCase();
+    return getAllPastPapers(portalData).filter((p) => {
+      const pSub = getPaperSubjectCode(p);
       if (pSub !== activePaperSubject) return false;
       if (!q) return true;
+      const yearLabel = extractPaperYear(p).toLowerCase();
       return (
-        String(p.Title || '').toLowerCase().includes(q) ||
-        String(p.Exam_Series || '').toLowerCase().includes(q)
+        String(p.Title || p.title || '').toLowerCase().includes(q) ||
+        String(p.Exam_Series || p.exam_series || '').toLowerCase().includes(q) ||
+        String(p.Paper_Number || p.paper_number || '').toLowerCase().includes(q) ||
+        yearLabel.includes(q)
       );
     });
   }, [portalData, activePaperSubject, searchQuery]);
+
+  // Group filtered papers by year (e.g. 2025, 2024) into one card/box per year
+  const papersByYear = useMemo(() => {
+    const groups = new Map();
+    filteredPapers.forEach((paper) => {
+      const year = extractPaperYear(paper);
+      if (!groups.has(year)) {
+        groups.set(year, []);
+      }
+      groups.get(year).push(paper);
+    });
+
+    const sortedYears = Array.from(groups.keys()).sort((a, b) => {
+      const numA = Number(a);
+      const numB = Number(b);
+      if (!Number.isNaN(numA) && !Number.isNaN(numB)) return numB - numA;
+      if (!Number.isNaN(numA)) return -1;
+      if (!Number.isNaN(numB)) return 1;
+      return String(b).localeCompare(String(a));
+    });
+
+    return sortedYears.map((year) => ({
+      year,
+      papers: groups.get(year) || []
+    }));
+  }, [filteredPapers]);
 
   if (!portalData) {
     return (
@@ -1175,7 +1244,7 @@ export default function App() {
                   Pearson Edexcel Past Papers & Mark Schemes
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Select a subject below to view past papers strictly for that subject.
+                  Select a subject below to view past papers grouped by exam year.
                 </p>
               </div>
 
@@ -1209,7 +1278,7 @@ export default function App() {
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                 <input
                   type="text"
-                  placeholder={`Search ${activePaperSubject || 'selected subject'} paper title or exam series...`}
+                  placeholder={`Search ${activePaperSubject || 'selected subject'} paper title, year, or exam series...`}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-blue-500"
@@ -1217,55 +1286,92 @@ export default function App() {
               </div>
             </div>
 
-            {filteredPapers.length === 0 ? (
+            {papersByYear.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-500">
                 No past papers available for {activePaperSubject || 'this subject'}.
               </div>
             ) : (
-              <div className="space-y-3">
-                {filteredPapers.map((paper, pIdx) => (
+              <div className="space-y-4">
+                {papersByYear.map((group) => (
                   <div
-                    key={paper.Paper_ID || `${activePaperSubject}-${pIdx}`}
+                    key={`${activePaperSubject}-${group.year}`}
                     className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3"
                   >
-                    <div>
-                      <span className="text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">
-                        {paper.Subject_ID} • {formatExamSeriesLabel(paper.Exam_Series)}
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900">
+                          {group.year === 'Other' ? 'Other Series' : `${group.year} Past Papers`}
+                        </span>
+                        <span className="text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">
+                          {activePaperSubject}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {group.papers.length} {group.papers.length === 1 ? 'Paper' : 'Papers'}
                       </span>
-                      <h3 className="font-bold text-sm text-slate-900 mt-1.5">{paper.Title}</h3>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
-                      {paper.Question_Paper_URL && (
-                        <a
-                          href={paper.Question_Paper_URL}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-900 text-white"
-                        >
-                          Question Paper
-                        </a>
-                      )}
-                      {paper.Mark_Scheme_URL && (
-                        <a
-                          href={paper.Mark_Scheme_URL}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-600 text-white"
-                        >
-                          Mark Scheme
-                        </a>
-                      )}
-                      {paper.Examiner_Report_URL && (
-                        <a
-                          href={paper.Examiner_Report_URL}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-500 text-white"
-                        >
-                          Examiner Report
-                        </a>
-                      )}
+                    <div className="divide-y divide-slate-100">
+                      {group.papers.map((paper, pIdx) => {
+                        const qpUrl = paper.Question_Paper_URL || paper.question_paper_url || '';
+                        const msUrl = paper.Mark_Scheme_URL || paper.mark_scheme_url || '';
+                        const erUrl = paper.Examiner_Report_URL || paper.examiner_report_url || '';
+                        const seriesLabel = formatExamSeriesLabel(paper.Exam_Series || paper.exam_series || '');
+                        const paperNum = paper.Paper_Number || paper.paper_number || '';
+                        const titleText = paper.Title || paper.title || paperNum || `Paper ${pIdx + 1}`;
+
+                        return (
+                          <div
+                            key={paper.Paper_ID || paper.paper_id || `${activePaperSubject}-${group.year}-${pIdx}`}
+                            className="py-3 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-slate-500">
+                                {seriesLabel && (
+                                  <span className="font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                                    {seriesLabel}
+                                  </span>
+                                )}
+                                {paperNum && <span>{paperNum}</span>}
+                              </div>
+                              <h3 className="font-bold text-sm text-slate-900 mt-1">{titleText}</h3>
+                            </div>
+
+                            <div className="flex flex-wrap gap-2 shrink-0">
+                              {qpUrl && (
+                                <a
+                                  href={qpUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white transition"
+                                >
+                                  Question Paper
+                                </a>
+                              )}
+                              {msUrl && (
+                                <a
+                                  href={msUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition"
+                                >
+                                  Mark Scheme
+                                </a>
+                              )}
+                              {erUrl && (
+                                <a
+                                  href={erUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-white transition"
+                                >
+                                  Examiner Report
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}

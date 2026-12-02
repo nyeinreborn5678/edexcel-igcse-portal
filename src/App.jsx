@@ -10,7 +10,7 @@ import {
 
 /**
  * Pearson Edexcel International GCSE (9-1) Study Portal
- * Frontend: App_10.jsx
+ * Frontend: App.jsx (Updated from App_3.jsx)
  * Instructor: Nyein Thu Aye
  * © Copyright Nyein Thu Aye 2026
  */
@@ -91,7 +91,6 @@ function getVideoEmbedInfo(url) {
   const cleanUrl = String(url).replace(/[\r\n]+/g, '').trim();
   if (!cleanUrl) return null;
 
-  // 1. YouTube (watch, youtu.be, embed, shorts, live, m.youtube.com, extra query params)
   const ytMatch = cleanUrl.match(
     /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/|youtube-nocookie\.com\/embed\/)([A-Za-z0-9_-]{11})/i
   );
@@ -105,7 +104,6 @@ function getVideoEmbedInfo(url) {
     };
   }
 
-  // 2. Google Drive file links -> /preview embed
   const driveFileMatch = cleanUrl.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
   const driveOpenMatch = cleanUrl.match(/drive\.google\.com\/.*[?&]id=([a-zA-Z0-9_-]+)/i);
   const driveId = (driveFileMatch && driveFileMatch[1]) || (driveOpenMatch && driveOpenMatch[1]);
@@ -117,7 +115,6 @@ function getVideoEmbedInfo(url) {
     };
   }
 
-  // 3. Vimeo links
   const vimeoMatch = cleanUrl.match(/vimeo\.com\/(?:video\/)?(\d+)/i);
   if (vimeoMatch && vimeoMatch[1]) {
     return {
@@ -127,7 +124,6 @@ function getVideoEmbedInfo(url) {
     };
   }
 
-  // 4. Direct video file (.mp4, .webm, .ogg, .m4v)
   if (/\.(mp4|webm|ogg|m4v)(\?.*)?$/i.test(cleanUrl)) {
     return {
       type: 'video',
@@ -136,7 +132,6 @@ function getVideoEmbedInfo(url) {
     };
   }
 
-  // 5. Fallback to external link
   return {
     type: 'link',
     embedUrl: '',
@@ -144,29 +139,21 @@ function getVideoEmbedInfo(url) {
   };
 }
 
+// Safe numbered-point parser without lookbehind assertions (compatible with all mobile browsers)
 function parseSummaryPoints(rawText) {
   if (!rawText) return [];
   const normalized = String(rawText)
     .replace(/\r\n/g, '\n')
     .replace(/[\u00A0\u200B-\u200D\uFEFF]/g, ' ')
+    .replace(/([.!?;\)\]])\s+(\d{1,2}[.)]\s+)/g, '$1\n$2')
     .trim();
 
-  // Split by newlines first, then split inline before any numbered point (e.g. "2. Methods:", "3. Ledger & Disposal Entries:")
-  const rawLines = normalized
+  const lines = normalized
     .split(/\n+/)
     .map(l => l.trim())
     .filter(Boolean);
 
-  const items = [];
-  for (const line of rawLines) {
-    const parts = line
-      .split(/(?:(?<=^)|(?<=[.!?;)\]]\s+|\s+))\s*(?=\d{1,2}[.)]\s+(?=[A-Z0-9\u1000-\u109F]))/g)
-      .map(s => s.trim())
-      .filter(Boolean);
-    items.push(...parts);
-  }
-
-  return items.map((item, idx) => {
+  return lines.map((item, idx) => {
     const numMatch = item.match(/^(\d{1,2})[.)]\s*(.*)$/);
     const number = numMatch ? numMatch[1] : String(idx + 1);
     const cleaned = (numMatch ? numMatch[2] : item.replace(/^[-*•▪▸]\s*/, '')).trim();
@@ -181,6 +168,35 @@ function parseSummaryPoints(rawText) {
     }
     return { number, heading: '', body: cleaned };
   });
+}
+
+async function postJsonToScript(url, payload) {
+  const cleanUrl = String(url || '').trim();
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) {
+    throw new Error('Invalid Apps Script Web App URL. Please check your /exec link.');
+  }
+
+  const response = await fetch(cleanUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload)
+  });
+
+  const rawText = await response.text();
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} from Apps Script Web App.`);
+  }
+
+  try {
+    return JSON.parse(rawText);
+  } catch {
+    if (rawText.includes('<!DOCTYPE html>') || rawText.includes('Sign in')) {
+      throw new Error(
+        'Apps Script returned an HTML login/error page instead of JSON. Ensure Web App access is set to "Anyone" and redeploy.'
+      );
+    }
+    throw new Error('Apps Script returned an invalid non-JSON response.');
+  }
 }
 
 function MathFormattedText({ text }) {
@@ -210,7 +226,6 @@ function MathFormattedText({ text }) {
 }
 
 export default function App() {
-  // Auth & Connection State
   const [scriptUrl, setScriptUrl] = useState(
     () => localStorage.getItem('edexcel_script_url') || DEFAULT_SCRIPT_URL
   );
@@ -226,18 +241,15 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [portalData, setPortalData] = useState(null);
 
-  // Navigation State
-  const [activeTab, setActiveTab] = useState('subjects'); // subjects | papers | tutor | profile | admin
+  const [activeTab, setActiveTab] = useState('subjects');
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [selectedLesson, setSelectedLesson] = useState(null);
-  const [lessonSubTab, setLessonSubTab] = useState('notes'); // notes | slides | quiz
+  const [lessonSubTab, setLessonSubTab] = useState('notes');
 
-  // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
   const [paperSubjectFilter, setPaperSubjectFilter] = useState('ALL');
   const [paperYearFilter, setPaperYearFilter] = useState('ALL');
 
-  // Notifications / Announcements
   const [notifOpen, setNotifOpen] = useState(false);
   const [readAnnouncementIds, setReadAnnouncementIds] = useState(() => {
     try {
@@ -248,13 +260,11 @@ export default function App() {
   });
   const notifRef = useRef(null);
 
-  // Quiz State
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [loggingProgress, setLoggingProgress] = useState(false);
   const [progressToast, setProgressToast] = useState('');
 
-  // AI Tutor State
   const [tutorProvider, setTutorProvider] = useState('gemini');
   const [tutorSubject, setTutorSubject] = useState('Edexcel IGCSE');
   const [tutorInput, setTutorInput] = useState('');
@@ -266,13 +276,11 @@ export default function App() {
     }
   ]);
 
-  // Admin Panel State
-  const [adminSection, setAdminSection] = useState('students'); // students | lessons | slides | papers | announcements | ai_quiz
+  const [adminSection, setAdminSection] = useState('students');
   const [adminStudentsList, setAdminStudentsList] = useState([]);
   const [adminBusy, setAdminBusy] = useState(false);
   const [adminFeedback, setAdminFeedback] = useState({ type: '', text: '' });
 
-  // Admin Forms
   const [newStudentForm, setNewStudentForm] = useState({
     newStudentId: '',
     newPin: '',
@@ -345,7 +353,6 @@ export default function App() {
 
   const isAdmin = String(portalData?.student?.role || '').toLowerCase() === 'admin';
 
-  // Close notification popover on outside click
   useEffect(() => {
     function handleClickOutside(event) {
       if (notifRef.current && !notifRef.current.contains(event.target)) {
@@ -356,7 +363,6 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Auto-login if session saved
   useEffect(() => {
     if (studentId && pin && scriptUrl && !scriptUrl.includes('YOUR_DEPLOYMENT_ID')) {
       fetchPortalData(studentId, pin, scriptUrl, true);
@@ -365,12 +371,7 @@ export default function App() {
   }, []);
 
   async function callBackend(payload) {
-    const res = await fetch(scriptUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload)
-    });
-    return res.json();
+    return postJsonToScript(scriptUrl, payload);
   }
 
   async function fetchPortalData(idToUse = studentId, pinToUse = pin, urlToUse = scriptUrl, silent = false) {
@@ -382,16 +383,12 @@ export default function App() {
     if (!silent) setAuthError('');
 
     try {
-      const res = await fetch(urlToUse, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'getPortalData',
-          studentId: idToUse.trim(),
-          pin: pinToUse.trim()
-        })
+      const data = await postJsonToScript(urlToUse, {
+        action: 'getPortalData',
+        studentId: idToUse.trim(),
+        pin: pinToUse.trim()
       });
-      const data = await res.json();
+
       if (!data.success) {
         if (!silent) setAuthError(data.message || 'Authentication failed.');
         setPortalData(null);
@@ -400,13 +397,19 @@ export default function App() {
         localStorage.setItem('edexcel_student_id', idToUse.trim().toUpperCase());
         localStorage.setItem('edexcel_pin', pinToUse.trim());
         setPortalData(data);
-        if (data.subjects?.length && !selectedSubject) {
-          setTutorSubject(`${data.subjects[0].Subject_ID} - ${data.subjects[0].Subject_Name}`);
+        if (data.subjects?.length) {
+          setTutorSubject(prev =>
+            prev && prev !== 'Edexcel IGCSE'
+              ? prev
+              : `${data.subjects[0].Subject_ID} - ${data.subjects[0].Subject_Name}`
+          );
         }
       }
     } catch (err) {
       if (!silent) {
-        setAuthError('Could not connect to Apps Script Web App. Check your deployment URL.');
+        setAuthError(
+          err?.message || 'Could not connect to Apps Script Web App. Check your deployment URL.'
+        );
       }
     } finally {
       setAuthLoading(false);
@@ -422,7 +425,6 @@ export default function App() {
     setActiveTab('subjects');
   }
 
-  // Announcements & Unread Badge
   const announcements = portalData?.announcements || [];
   const unreadAnnouncements = useMemo(
     () => announcements.filter(a => !readAnnouncementIds.includes(a.Announcement_ID)),
@@ -436,7 +438,6 @@ export default function App() {
     localStorage.setItem('edexcel_read_announcements', JSON.stringify(merged));
   }
 
-  // Progress Helpers
   const progressRecords = portalData?.progress || [];
   const completedLessonIds = useMemo(() => {
     const set = new Set();
@@ -484,7 +485,6 @@ export default function App() {
     }
   }
 
-  // Filtered Subjects & Lessons
   const filteredSubjects = useMemo(() => {
     const list = portalData?.subjects || [];
     if (!searchQuery.trim()) return list;
@@ -526,7 +526,6 @@ export default function App() {
     );
   }, [portalData, selectedLesson]);
 
-  // Past Papers Grouped by Exam Year
   const { availableYears, papersByYear } = useMemo(() => {
     const papers = portalData?.pastPapers || [];
     const yearsSet = new Set();
@@ -558,7 +557,6 @@ export default function App() {
     return { availableYears: sortedYears, papersByYear: grouped };
   }, [portalData, paperSubjectFilter, paperYearFilter, searchQuery]);
 
-  // AI Tutor Submit
   async function handleAskTutor(e) {
     e.preventDefault();
     if (!tutorInput.trim() || tutorLoading) return;
@@ -596,7 +594,6 @@ export default function App() {
     }
   }
 
-  // Admin Actions
   async function loadAdminStudents() {
     if (!isAdmin) return;
     setAdminBusy(true);
@@ -687,9 +684,6 @@ export default function App() {
     }
   }
 
-  // ==========================================
-  // LOGIN SCREEN
-  // ==========================================
   if (!portalData) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-4">
@@ -745,9 +739,21 @@ export default function App() {
 
             {showUrlConfig && (
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                  Apps Script Web App URL
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Apps Script Web App URL
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      localStorage.removeItem('edexcel_script_url');
+                      setScriptUrl(DEFAULT_SCRIPT_URL);
+                    }}
+                    className="text-[11px] text-blue-400 hover:underline"
+                  >
+                    Reset Default
+                  </button>
+                </div>
                 <input
                   type="url"
                   value={scriptUrl}
@@ -797,12 +803,8 @@ export default function App() {
     );
   }
 
-  // ==========================================
-  // MAIN AUTHENTICATED PORTAL
-  // ==========================================
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 pb-24">
-      {/* Top Sticky Header */}
       <header className="sticky top-0 z-30 bg-slate-950 text-white border-b border-slate-800 px-4 py-3">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -825,7 +827,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Notification Bell */}
             <div className="relative" ref={notifRef}>
               <button
                 type="button"
@@ -918,7 +919,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content Container */}
       <main className="max-w-5xl mx-auto px-4 pt-5 space-y-5">
         {progressToast && (
           <div className="p-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center justify-between shadow-lg">
@@ -928,12 +928,8 @@ export default function App() {
           </div>
         )}
 
-        {/* ========================================== */}
-        {/* TAB 1: SUBJECTS / LESSONS / LESSON DETAIL  */}
-        {/* ========================================== */}
         {activeTab === 'subjects' && !selectedSubject && (
           <>
-            {/* Welcome Hero Banner */}
             <section className="rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white p-6 shadow-xl">
               <p className="text-xs font-bold uppercase tracking-widest text-blue-300">
                 Welcome back, {portalData.student.fullName}
@@ -946,7 +942,6 @@ export default function App() {
               </p>
             </section>
 
-            {/* Latest Announcements Card */}
             {announcements.length > 0 && (
               <section className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm">
                 <div className="flex items-center justify-between mb-3">
@@ -989,7 +984,6 @@ export default function App() {
               </section>
             )}
 
-            {/* Search Subjects */}
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
               <input
@@ -1001,7 +995,6 @@ export default function App() {
               />
             </div>
 
-            {/* Subjects Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {filteredSubjects.map(sub => {
                 const IconComp = ICON_MAP[sub.Icon_Name] || BookOpen;
@@ -1047,7 +1040,6 @@ export default function App() {
           </>
         )}
 
-        {/* SUBJECT LESSONS LIST */}
         {activeTab === 'subjects' && selectedSubject && !selectedLesson && (
           <div className="space-y-4">
             <button
@@ -1120,7 +1112,6 @@ export default function App() {
           </div>
         )}
 
-        {/* LESSON DETAIL VIEW */}
         {activeTab === 'subjects' && selectedSubject && selectedLesson && (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1163,7 +1154,6 @@ export default function App() {
                 {selectedLesson.Lesson_Title}
               </h2>
 
-              {/* Sub-navigation tabs */}
               <div className="flex gap-2 mt-5 border-b border-slate-100 pb-3 overflow-x-auto">
                 <button
                   type="button"
@@ -1200,7 +1190,6 @@ export default function App() {
                 </button>
               </div>
 
-              {/* NOTES & VIDEO TAB */}
               {lessonSubTab === 'notes' && (
                 <div className="mt-5 space-y-5">
                   {selectedLesson.Video_URL && (() => {
@@ -1302,7 +1291,6 @@ export default function App() {
                 </div>
               )}
 
-              {/* SLIDES TAB */}
               {lessonSubTab === 'slides' && (
                 <div className="mt-5 space-y-5">
                   {lessonSlides.length === 0 ? (
@@ -1364,7 +1352,6 @@ export default function App() {
                 </div>
               )}
 
-              {/* QUIZ TAB */}
               {lessonSubTab === 'quiz' && (
                 <div className="mt-5 space-y-4">
                   <div className="flex items-center justify-between">
@@ -1499,21 +1486,16 @@ export default function App() {
           </div>
         )}
 
-        {/* ========================================== */}
-        {/* TAB 2: PAST PAPERS (GROUPED BY EXAM YEAR)  */}
-        {/* ========================================== */}
         {activeTab === 'papers' && (
           <div className="space-y-4">
             <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div>
-                  <h2 className="text-xl font-extrabold text-slate-900">
-                    Past Exam Papers Archive
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Organized by exam year with Question Papers, Mark Schemes, and Examiner Reports.
-                  </p>
-                </div>
+              <div>
+                <h2 className="text-xl font-extrabold text-slate-900">
+                  Past Exam Papers Archive
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Organized by exam year with Question Papers, Mark Schemes, and Examiner Reports.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
@@ -1638,9 +1620,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ========================================== */}
-        {/* TAB 3: AI TUTOR                            */}
-        {/* ========================================== */}
         {activeTab === 'tutor' && (
           <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm flex flex-col h-[72vh]">
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 flex-wrap">
@@ -1722,9 +1701,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ========================================== */}
-        {/* TAB 4: PROFILE & PROGRESS                  */}
-        {/* ========================================== */}
         {activeTab === 'profile' && (
           <div className="space-y-4">
             <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
@@ -1775,7 +1751,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Recent Progress History */}
             <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
               <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2 mb-3">
                 <Award className="w-4 h-4 text-blue-600" /> My Study & Quiz Progress
@@ -1814,9 +1789,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ========================================== */}
-        {/* TAB 5: INSTRUCTOR ADMIN PANEL              */}
-        {/* ========================================== */}
         {activeTab === 'admin' && isAdmin && (
           <div className="space-y-4">
             <div className="bg-slate-900 text-white rounded-3xl p-6 shadow-lg">
@@ -1868,10 +1840,8 @@ export default function App() {
               </div>
             )}
 
-            {/* ADMIN: STUDENTS MANAGEMENT */}
             {adminSection === 'students' && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {/* Update Existing Student */}
                 <form
                   onSubmit={e => {
                     e.preventDefault();
@@ -2002,7 +1972,6 @@ export default function App() {
                   </button>
                 </form>
 
-                {/* Add New Student */}
                 <form
                   onSubmit={e => {
                     e.preventDefault();
@@ -2093,7 +2062,6 @@ export default function App() {
               </div>
             )}
 
-            {/* ADMIN: ADD LESSON */}
             {adminSection === 'lessons' && (
               <form
                 onSubmit={e => {
@@ -2199,7 +2167,6 @@ export default function App() {
               </form>
             )}
 
-            {/* ADMIN: ADD SLIDE */}
             {adminSection === 'slides' && (
               <form
                 onSubmit={e => {
@@ -2291,7 +2258,6 @@ export default function App() {
               </form>
             )}
 
-            {/* ADMIN: ADD PAST PAPER */}
             {adminSection === 'papers' && (
               <form
                 onSubmit={e => {
@@ -2385,7 +2351,6 @@ export default function App() {
               </form>
             )}
 
-            {/* ADMIN: ANNOUNCEMENTS */}
             {adminSection === 'announcements' && (
               <form
                 onSubmit={e => {
@@ -2465,7 +2430,6 @@ export default function App() {
               </form>
             )}
 
-            {/* ADMIN: AI QUIZ GENERATOR */}
             {adminSection === 'ai_quiz' && (
               <form
                 onSubmit={handleAdminGenerateQuiz}
@@ -2532,7 +2496,6 @@ export default function App() {
         )}
       </main>
 
-      {/* Bottom Mobile-First Navigation Bar */}
       <nav className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-2">
         <div className="max-w-lg mx-auto grid grid-cols-4 gap-1">
           {[

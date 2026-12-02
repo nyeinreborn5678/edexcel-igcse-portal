@@ -79,10 +79,19 @@ function formatSummaryNotes(text = '') {
   return String(text)
     .replace(/\r\n/g, '\n')
     .replace(/(\S)\s+(\d+\.\s+)/g, '$1\n\n$2')
+    .replace(/(^|\n\n)\d+\.\s+/g, '$1• ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
-
+/*
+function formatSummaryNotes(text = '') {
+  return String(text)
+    .replace(/\r\n/g, '\n')
+    .replace(/(\S)\s+(\d+\.\s+)/g, '$1\n\n$2')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+*/
 function prepareMathContent(text = '') {
   let out = formatSummaryNotes(text);
   if (!out) return '';

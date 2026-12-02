@@ -17,7 +17,7 @@ import {
 
 const DEFAULT_SCRIPT_URL =
   import.meta?.env?.VITE_APPS_SCRIPT_URL ||
-  https://script.google.com/macros/s/AKfycbzzwKCUpI06spA86rLRU0JAg4jCX7vt7YGfm42UbRV5V59K-gnEjDywjmNSNrkPG3xk/exec';
+  'https://script.google.com/macros/s/AKfycbzzwKCUpI06spA86rLRU0JAg4jCX7vt7YGfm42UbRV5V59K-gnEjDywjmNSNrkPG3xk/exec';
 
 const ICON_MAP = {
   Calculator,

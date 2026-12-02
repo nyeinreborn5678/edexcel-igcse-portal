@@ -94,17 +94,67 @@ function getYouTubeEmbedUrl(url) {
   return match ? `https://www.youtube.com/embed/${match[1]}` : '';
 }
 
+function parseSummaryPoints(rawText) {
+  if (!rawText) return [];
+  const normalized = String(rawText).replace(/\r\n/g, '\n').trim();
+
+  // 1. Split by explicit newlines first
+  let lines = normalized
+    .split(/\n+/)
+    .map(l => l.trim())
+    .filter(Boolean);
+
+  // 2. If the sheet stored all numbered/bulleted items on a single line
+  //    (e.g. "1. Growth of MNCs: ... 2. Importance & Benefits: ... 3. Drawbacks: ..."),
+  //    split inline before "2. ", "3. ", or "• " / "- " markers.
+  if (lines.length === 1) {
+    const inlineSplit = lines[0]
+      .split(/(?=\s+(?:\d+[.)]|•|▪|▸|-)\s+)/)
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (inlineSplit.length > 1) {
+      lines = inlineSplit;
+    }
+  }
+
+  return lines.map(line => {
+    // Strip leading bullet or numbering marker (e.g. "1.", "2)", "-", "*", "•")
+    const cleaned = line.replace(/^(?:\d+[.)]|[-*•▪▸])\s*/, '').trim();
+    // Bold lead-in heading before ":" if present (e.g. "Growth of MNCs: Driven by...")
+    const colonIdx = cleaned.indexOf(':');
+    if (colonIdx > 0 && colonIdx <= 60) {
+      return {
+        heading: cleaned.slice(0, colonIdx).trim(),
+        body: cleaned.slice(colonIdx + 1).trim()
+      };
+    }
+    return { heading: '', body: cleaned };
+  });
+}
+
 function MathFormattedText({ text }) {
-  if (!text) return null;
-  const paragraphs = String(text).split(/\n{2,}/);
+  const points = parseSummaryPoints(text);
+  if (points.length === 0) return null;
+
   return (
-    <div className="space-y-3 text-slate-700 leading-relaxed">
-      {paragraphs.map((para, idx) => (
-        <p key={idx} className="whitespace-pre-line">
-          {para}
-        </p>
+    <ul className="space-y-2.5 text-slate-700 leading-relaxed">
+      {points.map((pt, idx) => (
+        <li
+          key={idx}
+          className="flex items-start gap-2.5 bg-slate-50/80 border border-slate-200/70 rounded-xl px-3.5 py-2.5"
+        >
+          <span className="w-2 h-2 rounded-full bg-blue-600 mt-2 shrink-0" />
+          <div className="text-sm leading-relaxed">
+            {pt.heading && (
+              <strong className="font-bold text-slate-900 mr-1.5">
+                {pt.heading}:
+              </strong>
+            )}
+            <span>{pt.body}</span>
+          </div>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 

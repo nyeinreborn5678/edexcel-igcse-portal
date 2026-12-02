@@ -86,25 +86,125 @@ function extractExamYear(examSeries, title) {
   return match ? match[1] : 'Other Series';
 }
 
-function getYouTubeEmbedUrl(url) {
-  if (!url) return '';
-  const str = String(url).trim();
-  const regExp = /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/;
-  const match = str.match(regExp);
-  return match ? `https://www.youtube.com/embed/${match[1]}` : '';
+function getVideoEmbedInfo(url) {
+  if (!url) return null;
+  const cleanUrl = String(url).replace(/[\r\n]+/g, '').trim();
+  if (!cleanUrl) return null;
+
+  // 1. YouTube (watch, youtu.be, embed, shorts, live, m.youtube.com, extra query params)
+  const ytMatch = cleanUrl.match(
+    /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/|youtube-nocookie\.com\/embed\/)([A-Za-z0-9_-]{11})/i
+  );
+  if (ytMatch && ytMatch[1]) {
+    const startMatch = cleanUrl.match(/[?&](?:start|t)=(\d+)/i);
+    const startParam = startMatch ? `?start=${startMatch[1]}` : '';
+    return {
+      type: 'youtube',
+      embedUrl: `https://www.youtube-nocookie.com/embed/${ytMatch[1]}${startParam}`,
+      watchUrl: cleanUrl
+    };
+  }
+
+  // 2. Google Drive file links -> /preview embed
+  const driveFileMatch = cleanUrl.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  const driveOpenMatch = cleanUrl.match(/drive\.google\.com\/.*[?&]id=([a-zA-Z0-9_-]+)/i);
+  const driveId = (driveFileMatch && driveFileMatch[1]) || (driveOpenMatch && driveOpenMatch[1]);
+  if (driveId) {
+    return {
+      type: 'iframe',
+      embedUrl: `https://drive.google.com/file/d/${driveId}/preview`,
+      watchUrl: cleanUrl
+    };
+  }
+
+  // 3. Vimeo links
+  const vimeoMatch = cleanUrl.match(/vimeo\.com\/(?:video\/)?(\d+)/i);
+  if (vimeoMatch && vimeoMatch[1]) {
+    return {
+      type: 'iframe',
+      embedUrl: `https://player.vimeo.com/video/${vimeoMatch[1]}`,
+      watchUrl: cleanUrl
+    };
+  }
+
+  // 4. Direct video file (.mp4, .webm, .ogg, .m4v)
+  if (/\.(mp4|webm|ogg|m4v)(\?.*)?$/i.test(cleanUrl)) {
+    return {
+      type: 'video',
+      embedUrl: cleanUrl,
+      watchUrl: cleanUrl
+    };
+  }
+
+  // 5. Fallback to external link
+  return {
+    type: 'link',
+    embedUrl: '',
+    watchUrl: cleanUrl
+  };
+}
+
+function parseSummaryPoints(rawText) {
+  if (!rawText) return [];
+  const normalized = String(rawText).replace(/\r\n/g, '\n').trim();
+
+  // 1. Split by explicit newlines first
+  let lines = normalized
+    .split(/\n+/)
+    .map(l => l.trim())
+    .filter(Boolean);
+
+  // 2. If the sheet stored all numbered/bulleted items on a single line
+  //    (e.g. "1. Growth of MNCs: ... 2. Importance & Benefits: ... 3. Drawbacks: ..."),
+  //    split inline before "2. ", "3. ", or "• " / "- " markers.
+  if (lines.length === 1) {
+    const inlineSplit = lines[0]
+      .split(/(?=\s+(?:\d+[.)]|•|▪|▸|-)\s+)/)
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (inlineSplit.length > 1) {
+      lines = inlineSplit;
+    }
+  }
+
+  return lines.map(line => {
+    // Strip leading bullet or numbering marker (e.g. "1.", "2)", "-", "*", "•")
+    const cleaned = line.replace(/^(?:\d+[.)]|[-*•▪▸])\s*/, '').trim();
+    // Bold lead-in heading before ":" if present (e.g. "Growth of MNCs: Driven by...")
+    const colonIdx = cleaned.indexOf(':');
+    if (colonIdx > 0 && colonIdx <= 60) {
+      return {
+        heading: cleaned.slice(0, colonIdx).trim(),
+        body: cleaned.slice(colonIdx + 1).trim()
+      };
+    }
+    return { heading: '', body: cleaned };
+  });
 }
 
 function MathFormattedText({ text }) {
-  if (!text) return null;
-  const paragraphs = String(text).split(/\n{2,}/);
+  const points = parseSummaryPoints(text);
+  if (points.length === 0) return null;
+
   return (
-    <div className="space-y-3 text-slate-700 leading-relaxed">
-      {paragraphs.map((para, idx) => (
-        <p key={idx} className="whitespace-pre-line">
-          {para}
-        </p>
+    <ul className="space-y-2.5 text-slate-700 leading-relaxed">
+      {points.map((pt, idx) => (
+        <li
+          key={idx}
+          className="flex items-start gap-2.5 bg-slate-50/80 border border-slate-200/70 rounded-xl px-3.5 py-2.5"
+        >
+          <span className="w-2 h-2 rounded-full bg-blue-600 mt-2 shrink-0" />
+          <div className="text-sm leading-relaxed">
+            {pt.heading && (
+              <strong className="font-bold text-slate-900 mr-1.5">
+                {pt.heading}:
+              </strong>
+            )}
+            <span>{pt.body}</span>
+          </div>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 
@@ -1102,32 +1202,64 @@ export default function App() {
               {/* NOTES & VIDEO TAB */}
               {lessonSubTab === 'notes' && (
                 <div className="mt-5 space-y-5">
-                  {selectedLesson.Video_URL && (
-                    <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-950">
-                      {getYouTubeEmbedUrl(selectedLesson.Video_URL) ? (
-                        <div className="aspect-video">
-                          <iframe
-                            src={getYouTubeEmbedUrl(selectedLesson.Video_URL)}
-                            title={selectedLesson.Lesson_Title}
-                            className="w-full h-full"
-                            allowFullScreen
-                          />
-                        </div>
-                      ) : (
-                        <a
-                          href={selectedLesson.Video_URL}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="p-4 flex items-center justify-between text-white text-sm font-semibold"
-                        >
-                          <span className="flex items-center gap-2">
-                            <PlayCircle className="w-5 h-5 text-blue-400" /> Watch Video Lesson
+                  {selectedLesson.Video_URL && (() => {
+                    const videoInfo = getVideoEmbedInfo(selectedLesson.Video_URL);
+                    if (!videoInfo) return null;
+                    return (
+                      <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-950">
+                        {videoInfo.type === 'youtube' && (
+                          <div className="aspect-video">
+                            <iframe
+                              src={videoInfo.embedUrl}
+                              title={selectedLesson.Lesson_Title}
+                              className="w-full h-full"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                              referrerPolicy="strict-origin-when-cross-origin"
+                              allowFullScreen
+                            />
+                          </div>
+                        )}
+                        {videoInfo.type === 'iframe' && (
+                          <div className="aspect-video">
+                            <iframe
+                              src={videoInfo.embedUrl}
+                              title={selectedLesson.Lesson_Title}
+                              className="w-full h-full"
+                              allow="autoplay; fullscreen"
+                              allowFullScreen
+                            />
+                          </div>
+                        )}
+                        {videoInfo.type === 'video' && (
+                          <div className="aspect-video">
+                            <video
+                              src={videoInfo.embedUrl}
+                              controls
+                              className="w-full h-full bg-black"
+                            />
+                          </div>
+                        )}
+                        <div className="px-4 py-2.5 bg-slate-900 border-t border-slate-800 flex items-center justify-between gap-2 text-xs text-slate-300">
+                          <span className="flex items-center gap-1.5 truncate">
+                            <PlayCircle className="w-4 h-4 text-blue-400 shrink-0" />
+                            <span className="truncate">
+                              {videoInfo.embedUrl
+                                ? 'Video player loaded — if playback is blocked by the creator, open directly:'
+                                : 'External video lesson link:'}
+                            </span>
                           </span>
-                          <ExternalLink className="w-4 h-4" />
-                        </a>
-                      )}
-                    </div>
-                  )}
+                          <a
+                            href={videoInfo.watchUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold inline-flex items-center gap-1 shrink-0"
+                          >
+                            Open Video <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div>
                     <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">

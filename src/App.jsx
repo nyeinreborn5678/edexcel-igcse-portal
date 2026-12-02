@@ -1215,7 +1215,6 @@ export default function App() {
                               title={selectedLesson.Lesson_Title}
                               className="w-full h-full"
                               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                              referrerPolicy="strict-origin-when-cross-origin"
                               allowFullScreen
                             />
                           </div>
@@ -1331,16 +1330,34 @@ export default function App() {
                             </a>
                           )}
                         </div>
-                        {sl.embedUrl && (
-                          <div className="aspect-video bg-slate-900">
-                            <iframe
-                              src={sl.embedUrl}
-                              title={sl.title}
-                              className="w-full h-full"
-                              allowFullScreen
-                            />
-                          </div>
-                        )}
+                        {(() => {
+                          const rawSlide = String(sl.embedUrl || sl.externalUrl || '')
+                            .replace(/\s+/g, '')
+                            .trim();
+                          const slideMatch = rawSlide.match(/docs\.google\.com\/presentation\/d\/([a-zA-Z0-9_-]+)/i);
+                          const driveMatch = rawSlide.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+                          const driveOpenMatch = rawSlide.match(/drive\.google\.com\/.*[?&]id=([a-zA-Z0-9_-]+)/i);
+                          const driveId = (driveMatch && driveMatch[1]) || (driveOpenMatch && driveOpenMatch[1]);
+
+                          const slideEmbedSrc = slideMatch
+                            ? `https://docs.google.com/presentation/d/${slideMatch[1]}/embed?start=false&loop=false&delayms=3000`
+                            : driveId
+                              ? `https://drive.google.com/file/d/${driveId}/preview`
+                              : sl.embedUrl;
+
+                          if (!slideEmbedSrc) return null;
+                          return (
+                            <div className="aspect-video bg-slate-900">
+                              <iframe
+                                src={slideEmbedSrc}
+                                title={sl.title}
+                                className="w-full h-full"
+                                allow="autoplay; fullscreen"
+                                allowFullScreen
+                              />
+                            </div>
+                          );
+                        })()}
                       </div>
                     ))
                   )}

@@ -146,39 +146,40 @@ function getVideoEmbedInfo(url) {
 
 function parseSummaryPoints(rawText) {
   if (!rawText) return [];
-  const normalized = String(rawText).replace(/\r\n/g, '\n').trim();
+  const normalized = String(rawText)
+    .replace(/\r\n/g, '\n')
+    .replace(/[\u00A0\u200B-\u200D\uFEFF]/g, ' ')
+    .trim();
 
-  // 1. Split by explicit newlines first
-  let lines = normalized
+  // Split by newlines first, then split inline before any numbered point (e.g. "2. Methods:", "3. Ledger & Disposal Entries:")
+  const rawLines = normalized
     .split(/\n+/)
     .map(l => l.trim())
     .filter(Boolean);
 
-  // 2. If the sheet stored all numbered/bulleted items on a single line
-  //    (e.g. "1. Growth of MNCs: ... 2. Importance & Benefits: ... 3. Drawbacks: ..."),
-  //    split inline before "2. ", "3. ", or "• " / "- " markers.
-  if (lines.length === 1) {
-    const inlineSplit = lines[0]
-      .split(/(?=\s+(?:\d+[.)]|•|▪|▸|-)\s+)/)
+  const items = [];
+  for (const line of rawLines) {
+    const parts = line
+      .split(/(?:(?<=^)|(?<=[.!?;)\]]\s+|\s+))\s*(?=\d{1,2}[.)]\s+(?=[A-Z0-9\u1000-\u109F]))/g)
       .map(s => s.trim())
       .filter(Boolean);
-    if (inlineSplit.length > 1) {
-      lines = inlineSplit;
-    }
+    items.push(...parts);
   }
 
-  return lines.map(line => {
-    // Strip leading bullet or numbering marker (e.g. "1.", "2)", "-", "*", "•")
-    const cleaned = line.replace(/^(?:\d+[.)]|[-*•▪▸])\s*/, '').trim();
-    // Bold lead-in heading before ":" if present (e.g. "Growth of MNCs: Driven by...")
+  return items.map((item, idx) => {
+    const numMatch = item.match(/^(\d{1,2})[.)]\s*(.*)$/);
+    const number = numMatch ? numMatch[1] : String(idx + 1);
+    const cleaned = (numMatch ? numMatch[2] : item.replace(/^[-*•▪▸]\s*/, '')).trim();
+
     const colonIdx = cleaned.indexOf(':');
-    if (colonIdx > 0 && colonIdx <= 60) {
+    if (colonIdx > 0 && colonIdx <= 65) {
       return {
+        number,
         heading: cleaned.slice(0, colonIdx).trim(),
         body: cleaned.slice(colonIdx + 1).trim()
       };
     }
-    return { heading: '', body: cleaned };
+    return { number, heading: '', body: cleaned };
   });
 }
 
@@ -187,24 +188,24 @@ function MathFormattedText({ text }) {
   if (points.length === 0) return null;
 
   return (
-    <ul className="space-y-2.5 text-slate-700 leading-relaxed">
+    <div className="space-y-3.5 text-slate-700 leading-relaxed">
       {points.map((pt, idx) => (
-        <li
+        <p
           key={idx}
-          className="flex items-start gap-2.5 bg-slate-50/80 border border-slate-200/70 rounded-xl px-3.5 py-2.5"
+          className="text-sm leading-relaxed text-slate-700 bg-slate-50/90 border border-slate-200/80 rounded-2xl px-4 py-3"
         >
-          <span className="w-2 h-2 rounded-full bg-blue-600 mt-2 shrink-0" />
-          <div className="text-sm leading-relaxed">
-            {pt.heading && (
-              <strong className="font-bold text-slate-900 mr-1.5">
-                {pt.heading}:
-              </strong>
-            )}
-            <span>{pt.body}</span>
-          </div>
-        </li>
+          <span className="font-extrabold text-blue-700 mr-1.5">
+            {pt.number}.
+          </span>
+          {pt.heading && (
+            <strong className="font-bold text-slate-900 mr-1.5">
+              {pt.heading}:
+            </strong>
+          )}
+          <span>{pt.body}</span>
+        </p>
       ))}
-    </ul>
+    </div>
   );
 }
 

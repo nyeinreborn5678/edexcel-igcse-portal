@@ -83,15 +83,157 @@ function formatSummaryNotes(text = '') {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
-/*
-function formatSummaryNotes(text = '') {
+
+function formatChemistryText(text = '') {
   return String(text)
-    .replace(/\r\n/g, '\n')
-    .replace(/(\S)\s+(\d+\.\s+)/g, '$1\n\n$2')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+    // Units & concentration/enthalpy/rate expressions
+    .replace(/mol\/dm3\b/g, 'mol/dm³')
+    .replace(/g\/dm3\b/g, 'g/dm³')
+    .replace(/kJ\/mol\b/g, 'kJ/mol')
+    .replace(/J\/g\/°C\b/g, 'J/g/°C')
+    .replace(/\bdm3\b/g, 'dm³')
+    .replace(/\bcm3\b/g, 'cm³')
+    .replace(/\bdm-3\b/g, 'dm⁻³')
+    .replace(/\bcm-3\b/g, 'cm⁻³')
+    .replace(/\bmol-1\b/g, 'mol⁻¹')
+
+    // Common gases, oxides, acids & bases
+    .replace(/\bCO2\b/g, 'CO₂')
+    .replace(/\bSO2\b/g, 'SO₂')
+    .replace(/\bSO3\b/g, 'SO₃')
+    .replace(/\bNO2\b/g, 'NO₂')
+    .replace(/\bN2O\b/g, 'N₂O')
+    .replace(/\bNH3\b/g, 'NH₃')
+    .replace(/\bH2O\b/g, 'H₂O')
+    .replace(/\bH2O2\b/g, 'H₂O₂')
+    .replace(/\bH2S\b/g, 'H₂S')
+    .replace(/\bHCl\b/g, 'HCl')
+    .replace(/\bHBr\b/g, 'HBr')
+    .replace(/\bHI\b/g, 'HI')
+    .replace(/\bHF\b/g, 'HF')
+    .replace(/\bH2SO4\b/g, 'H₂SO₄')
+    .replace(/\bHNO3\b/g, 'HNO₃')
+    .replace(/\bH3PO4\b/g, 'H₃PO₄')
+    .replace(/\bNaOH\b/g, 'NaOH')
+    .replace(/\bKOH\b/g, 'KOH')
+    .replace(/\bCa\(OH\)2\b/g, 'Ca(OH)₂')
+    .replace(/\bBa\(OH\)2\b/g, 'Ba(OH)₂')
+
+    // Common salts & ionic compounds
+    .replace(/\bNaCl\b/g, 'NaCl')
+    .replace(/\bKCl\b/g, 'KCl')
+    .replace(/\bCaCO3\b/g, 'CaCO₃')
+    .replace(/\bNa2CO3\b/g, 'Na₂CO₃')
+    .replace(/\bNaHCO3\b/g, 'NaHCO₃')
+    .replace(/\bCuSO4\b/g, 'CuSO₄')
+    .replace(/\bFeSO4\b/g, 'FeSO₄')
+    .replace(/\bFe2\(SO4\)3\b/g, 'Fe₂(SO₄)₃')
+    .replace(/\bZnSO4\b/g, 'ZnSO₄')
+    .replace(/\bMgSO4\b/g, 'MgSO₄')
+    .replace(/\bBaSO4\b/g, 'BaSO₄')
+    .replace(/\bAgNO3\b/g, 'AgNO₃')
+    .replace(/\bPb\(NO3\)2\b/g, 'Pb(NO₃)₂')
+    .replace(/\bCu\(NO3\)2\b/g, 'Cu(NO₃)₂')
+    .replace(/\bCaCl2\b/g, 'CaCl₂')
+    .replace(/\bMgCl2\b/g, 'MgCl₂')
+    .replace(/\bAl2O3\b/g, 'Al₂O₃')
+    .replace(/\bFe2O3\b/g, 'Fe₂O₃')
+    .replace(/\bFe3O4\b/g, 'Fe₃O₄')
+    .replace(/\bCuO\b/g, 'CuO')
+    .replace(/\bZnO\b/g, 'ZnO')
+    .replace(/\bMgO\b/g, 'MgO')
+    .replace(/\bCaO\b/g, 'CaO')
+    .replace(/\bSiO2\b/g, 'SiO₂')
+    .replace(/\bNH4Cl\b/g, 'NH₄Cl')
+    .replace(/\b\(NH4\)2SO4\b/g, '(NH₄)₂SO₄')
+    .replace(/\bNH4NO3\b/g, 'NH₄NO₃')
+
+    // Organic chemistry (alkanes, alkenes, alcohols, carboxylic acids, esters)
+    .replace(/\bCH4\b/g, 'CH₄')
+    .replace(/\bC2H6\b/g, 'C₂H₆')
+    .replace(/\bC3H8\b/g, 'C₃H₈')
+    .replace(/\bC4H10\b/g, 'C₄H₁₀')
+    .replace(/\bC2H4\b/g, 'C₂H₄')
+    .replace(/\bC3H6\b/g, 'C₃H₆')
+    .replace(/\bC4H8\b/g, 'C₄H₈')
+    .replace(/\bCH3OH\b/g, 'CH₃OH')
+    .replace(/\bC2H5OH\b/g, 'C₂H₅OH')
+    .replace(/\bC3H7OH\b/g, 'C₃H₇OH')
+    .replace(/\bCH3COOH\b/g, 'CH₃COOH')
+    .replace(/\bHCOOH\b/g, 'HCOOH')
+    .replace(/\bC2H5COOH\b/g, 'C₂H₅COOH')
+    .replace(/\bCH3COOCH3\b/g, 'CH₃COOCH₃')
+    .replace(/\bCH3COOC2H5\b/g, 'CH₃COOC₂H₅')
+    .replace(/\bC6H12O6\b/g, 'C₆H₁₂O₆')
+
+    // Common ions & polyatomic ions
+    .replace(/\bNH4\+/g, 'NH₄⁺')
+    .replace(/\bH3O\+/g, 'H₃O⁺')
+    .replace(/\bOH-\b/g, 'OH⁻')
+    .replace(/\bNO3-\b/g, 'NO₃⁻')
+    .replace(/\bHCO3-\b/g, 'HCO₃⁻')
+    .replace(/\bCO3\^?2-\b/g, 'CO₃²⁻')
+    .replace(/\bSO4\^?2-\b/g, 'SO₄²⁻')
+    .replace(/\bSO3\^?2-\b/g, 'SO₃²⁻')
+    .replace(/\bPO4\^?3-\b/g, 'PO₄³⁻')
+    .replace(/\bCr2O7\^?2-\b/g, 'Cr₂O₇²⁻')
+    .replace(/\bMnO4-\b/g, 'MnO₄⁻')
+    .replace(/\bFe2\+/g, 'Fe²⁺')
+    .replace(/\bFe3\+/g, 'Fe³⁺')
+    .replace(/\bCu2\+/g, 'Cu²⁺')
+    .replace(/\bZn2\+/g, 'Zn²⁺')
+    .replace(/\bMg2\+/g, 'Mg²⁺')
+    .replace(/\bCa2\+/g, 'Ca²⁺')
+    .replace(/\bBa2\+/g, 'Ba²⁺')
+    .replace(/\bPb2\+/g, 'Pb²⁺')
+    .replace(/\bAl3\+/g, 'Al³⁺')
+    .replace(/\bAg\+/g, 'Ag⁺')
+    .replace(/\bNa\+/g, 'Na⁺')
+    .replace(/\bK\+/g, 'K⁺')
+    .replace(/\bH\+/g, 'H⁺')
+    .replace(/\bCl-\b/g, 'Cl⁻')
+    .replace(/\bBr-\b/g, 'Br⁻')
+    .replace(/\bI-\b/g, 'I⁻')
+    .replace(/\bF-\b/g, 'F⁻')
+    .replace(/\bO2-\b/g, 'O²⁻')
+    .replace(/\bS2-\b/g, 'S²⁻')
+
+    // Diatomic elements
+    .replace(/\bH2\b/g, 'H₂')
+    .replace(/\bN2\b/g, 'N₂')
+    .replace(/\bO2\b/g, 'O₂')
+    .replace(/\bO3\b/g, 'O₃')
+    .replace(/\bF2\b/g, 'F₂')
+    .replace(/\bCl2\b/g, 'Cl₂')
+    .replace(/\bBr2\b/g, 'Br₂')
+    .replace(/\bI2\b/g, 'I₂');
 }
-*/
+
+function prepareMathContent(text = '') {
+  let out = formatChemistryText(formatSummaryNotes(text));
+  if (!out) return '';
+
+  const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
+  return segments
+    .map((seg) => {
+      if (!seg || seg.startsWith('$')) return seg;
+      let s = seg;
+      s = s.replace(/\bDelta\s*([A-Za-z]+)/g, '$\\Delta $1$');
+      s = s.replace(/Δ/g, '$\\Delta$');
+      s = s.replace(/\btheta\b/g, '$\\theta$');
+      s = s.replace(/\blambda\b/g, '$\\lambda$');
+      s = s.replace(/\bmu\b/g, '$\\mu$');
+      s = s.replace(/\bohm\b/gi, '$\\Omega$');
+      s = s.replace(/\b([A-Za-z0-9]+)\^(\{[^}]+\}|-?\d+)/g, (_, base, exp) => {
+        const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
+        return `$${base}^${cleanExp}$`;
+      });
+      s = s.replace(/\$\s*\$/g, ' ');
+      return s;
+    })
+    .join('');
+}
+/*
 function prepareMathContent(text = '') {
   let out = formatSummaryNotes(text);
   if (!out) return '';
@@ -116,7 +258,7 @@ function prepareMathContent(text = '') {
     })
     .join('');
 }
-
+*/
 function normalizeTutorBannerPhrases(text = '', alreadyGreeted = false) {
   let out = String(text || '').trim();
   if (!out) return '';
@@ -1413,7 +1555,8 @@ export default function App() {
                         Pearson Edexcel Examiner Tip
                       </h4>
                       <div className="text-xs text-amber-900 mt-1.5 leading-loose">
-                        <FormattedTutorMessage content={prepareMathContent(selectedLesson.Examiner_Tip)} />
+					    <FormattedTutorMessage content=formatChemistryText(prepareMathContent(selectedLesson.Examiner_Tip))} />
+                        //<FormattedTutorMessage content={prepareMathContent(selectedLesson.Examiner_Tip)} />
                       </div>
                     </div>
                   </div>
@@ -1438,7 +1581,8 @@ export default function App() {
                           className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
                         >
                           <p className="text-sm font-semibold text-slate-900">
-                            {idx + 1}. {q.Question_Text}
+                            //{idx + 1}. {q.Question_Text}
+							{idx + 1}. {formatChemistryText(q.Question_Text)}
                           </p>
                           <div className="space-y-1.5">
                             {['A', 'B', 'C', 'D'].map((opt) => {

@@ -1547,16 +1547,15 @@ export default function App() {
                   </div>
                 </div>
 
-                {selectedLesson.Examiner_Tip && (
+				{selectedLesson.Examiner_Tip && (
                   <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
                     <Lightbulb className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                     <div className="min-w-0 flex-1">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
                         Pearson Edexcel Examiner Tip
                       </h4>
-                      <div className="text-xs text-amber-900 mt-1.5 leading-loose">
-					    <FormattedTutorMessage content=formatChemistryText(prepareMathContent(selectedLesson.Examiner_Tip))} />
-                        //<FormattedTutorMessage content={prepareMathContent(selectedLesson.Examiner_Tip)} />
+                      <div className="text-xs text-amber-900 mt-1.5 leading-loose">					   
+                        <FormattedTutorMessage content={formatChemistryText(prepareMathContent(selectedLesson.Examiner_Tip))} />
                       </div>
                     </div>
                   </div>
@@ -1581,8 +1580,7 @@ export default function App() {
                           className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
                         >
                           <p className="text-sm font-semibold text-slate-900">
-                            //{idx + 1}. {q.Question_Text}
-							{idx + 1}. {formatChemistryText(q.Question_Text)}
+                            {idx + 1}. {formatChemistryText(q.Question_Text)}							
                           </p>
                           <div className="space-y-1.5">
                             {['A', 'B', 'C', 'D'].map((opt) => {

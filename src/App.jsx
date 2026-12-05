@@ -208,6 +208,7 @@ function formatChemistryText(text = '') {
     .replace(/\bBr2\b/g, 'Br₂')
     .replace(/\bI2\b/g, 'I₂');
 }
+
 function prepareMathContent(text = '') {
   let out = formatChemistryText(formatSummaryNotes(text));
   if (!out) return '';
@@ -217,33 +218,6 @@ function prepareMathContent(text = '') {
     .map((seg) => {
       if (!seg || seg.startsWith('$')) return seg;
       let s = seg;
-
-      // Set notation (before general ^ replacements)
-	  s = s.replace(/\b([a-zA-Z]+)\s+in\s+([A-Z][A-Za-z0-9]*)\b/g, (m, left, right) => /^(is|are|was|were|be|been|being|am)$/i.test(left) ? m : `${left} ∈ ${right}`);
-	  s = s.replace(/\b([a-z0-9]+)\s+in\s+([A-Z][A-Za-z0-9]*)\b/g, '$1 ∈ $2');
-      s = s.replace(/\b([A-Za-z0-9]+)\s*\^\s*([A-Za-z0-9]+)\b/g, '$1 ∩ $2');
-      s = s.replace(/\b([A-Za-z0-9]+)\s+U\s+([A-Za-z0-9]+)\b/g, '$1 ∪ $2');
-      s = s.replace(/\(A\s*∪\s*B\s*∪\s*C\)'/g, '(A ∪ B ∪ C)′');
-      s = s.replace(/\(A\s*∪\s*B\)'/g, '(A ∪ B)′');
-      s = s.replace(/\(A\s*∩\s*B\)'/g, '(A ∩ B)′');
-      s = s.replace(/\b([A-Za-z0-9]+)'(?=\s|[),.;]|$)/g, '$1′');
-      s = s.replace(/empty set\s*=\s*\{\}\s*or\s*null/gi, 'empty set = ∅');
-      s = s.replace(/\b([A-Za-z0-9]+)\s+in\s+([A-Za-z0-9]+)\b/g, '$1 ∈ $2');
-      s = s.replace(/\b([A-Za-z0-9]+)\s+subset\s+([A-Za-z0-9]+)\b/g, '$1 ⊂ $2');
-
-      // Math symbols & expressions
-      s = s.replace(/\bpi\b/gi, 'π');
-      s = s.replace(/\bdeg\b/gi, '°');
-      s = s.replace(/\bsqrt\(([^)]+)\)/gi, (_, inner) => `√(${inner.replace(/([a-zA-Z0-9])\*/g, '$1·')})`);
-      s = s.replace(/\+\/-/g, '±');
-      s = s.replace(/-\/\+/g, '∓');
-      s = s.replace(/\!=|=<>/g, '≠');
-      s = s.replace(/<=/g, '≤');
-      s = s.replace(/>=/g, '≥');
-      s = s.replace(/->/g, '→');
-      s = s.replace(/\bx\b(?=\s*[\d(]|\s*[a-zA-Z]\s*=|\s*[+\-*/^=])/g, '×');
-      s = s.replace(/([a-zA-Z0-9])\*([a-zA-Z0-9(])/g, '$1·$2');
-
       s = s.replace(/\bDelta\s*([A-Za-z]+)/g, '$\\Delta $1$');
       s = s.replace(/Δ/g, '$\\Delta$');
       s = s.replace(/\btheta\b/g, '$\\theta$');
@@ -260,31 +234,6 @@ function prepareMathContent(text = '') {
     .join('');
 }
 /*
-function prepareMathContent(text = '') {
-  let out = formatChemistryText(formatSummaryNotes(text));
-  if (!out) return '';
-
-  const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
-  return segments
-    .map((seg) => {
-      if (!seg || seg.startsWith('$')) return seg;
-      let s = seg;
-      s = s.replace(/\bDelta\s*([A-Za-z]+)/g, '$\\Delta $1$');
-      s = s.replace(/Δ/g, '$\\Delta$');
-      s = s.replace(/\btheta\b/g, '$\\theta$');
-      s = s.replace(/\blambda\b/g, '$\\lambda$');
-      s = s.replace(/\bmu\b/g, '$\\mu$');
-      s = s.replace(/\bohm\b/gi, '$\\Omega$');
-      s = s.replace(/\b([A-Za-z0-9]+)\^(\{[^}]+\}|-?\d+)/g, (_, base, exp) => {
-        const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
-        return `$${base}^${cleanExp}$`;
-      });
-      s = s.replace(/\$\s*\$/g, ' ');
-      return s;
-    })
-    .join('');
-}
-
 function prepareMathContent(text = '') {
   let out = formatSummaryNotes(text);
   if (!out) return '';
@@ -310,15 +259,6 @@ function prepareMathContent(text = '') {
     .join('');
 }
 */
-function cleanQuizText(val = '') {
-  const cleaned = String(val || '')
-    .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')
-    .replace(/(?:\.\s*\/\/\d+\.|\.\s*\d+\.\s+(?=[A-Z]))[\s\S]*$/, '')
-    .trim();
-  const safeMath = cleaned.replace(/\$(\d)/g, '\\$$1');
-  return formatChemistryText(prepareMathContent(safeMath)).replace(/\b60\s+∈\s+the\b/g, '60 in the');
-}
-
 function normalizeTutorBannerPhrases(text = '', alreadyGreeted = false) {
   let out = String(text || '').trim();
   if (!out) return '';
@@ -1633,17 +1573,14 @@ export default function App() {
                     {lessonQuizzes.map((q, idx) => {
                       const chosen = quizAnswers[q.Quiz_ID];
                       const correct = String(q.Correct_Option).trim().toUpperCase();
-					   
+
                       return (
                         <div
                           key={q.Quiz_ID}
                           className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
                         >
                           <p className="text-sm font-semibold text-slate-900">
-							//{idx + 1}. {formatChemistryText(prepareMathContent(q.Question_Text))}
-							//{idx + 1}. {formatChemistryText(prepareMathContent(String(q.Question_Text || '').split(/\/\/\d+\./)[0].trim()))}
-                            //{idx + 1}. {formatChemistryText(q.Question_Text)}		
-							{idx + 1}. {cleanQuizText(q.Question_Text)}
+                            {idx + 1}. {formatChemistryText(q.Question_Text)}							
                           </p>
                           <div className="space-y-1.5">
                             {['A', 'B', 'C', 'D'].map((opt) => {
@@ -1673,8 +1610,7 @@ export default function App() {
                                   className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition ${btnStyle}`}
                                 >
                                   <span className="font-bold mr-2">{opt}.</span>
-                                  //{formatChemistryText(prepareMathContent(label))}
-									{cleanQuizText(q.Explanation)}
+                                  {label}
                                 </button>
                               );
                             })}
@@ -1683,14 +1619,13 @@ export default function App() {
                           {quizSubmitted && q.Explanation && (
                             <p className="text-xs text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
                               <span className="font-bold text-slate-800">Explanation: </span>
-                             //{formatChemistryText(prepareMathContent(q.Explanation))}
-							  {formatChemistryText(prepareMathContent(String(q.Explanation).replace(/\$(\d)/g, '\\$$1')))}
+                              {q.Explanation}
                             </p>
                           )}
                         </div>
                       );
                     })}
-					
+
                     <button
                       type="button"
                       onClick={() => setQuizSubmitted(true)}

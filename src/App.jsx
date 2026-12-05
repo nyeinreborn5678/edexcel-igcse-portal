@@ -1620,7 +1620,7 @@ export default function App() {
                         Topic Practice Quiz ({lessonQuizzes.length} Questions)
                       </h3>
                     </div>
-/*
+
                     {lessonQuizzes.map((q, idx) => {
                       const chosen = quizAnswers[q.Quiz_ID];
                       const correct = String(q.Correct_Option).trim().toUpperCase();
@@ -1684,70 +1684,8 @@ export default function App() {
                           )}
                         </div>
                       );
-                    })}*/
-					const cleanQuizText = (val = '') => {
-					const cleaned = String(val || '')
-					.replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')
-					.replace(/(?:\.\s*\/\/\d+\.|\.\s*\d+\.\s+(?=[A-Z]))[\s\S]*$/, '')
-					.trim();
-					const safeMath = cleaned.replace(/\$(\d)/g, '\\$$1');
-					return formatChemistryText(prepareMathContent(safeMath)).replace(/\b60\s+∈\s+the\b/g, '60 in the');
-					};
-					{lessonQuizzes.map((q, idx) => {
-					const chosen = quizAnswers[q.Quiz_ID];
-					const correct = String(q.Correct_Option).trim().toUpperCase();
-
-  return (
-    <div
-      key={q.Quiz_ID}
-      className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
-    >
-      <p className="text-sm font-semibold text-slate-900">
-        {idx + 1}. {cleanQuizText(q.Question_Text)}
-      </p>
-      <div className="space-y-1.5">
-        {['A', 'B', 'C', 'D'].map((opt) => {
-          const label = q[`Option_${opt}`];
-          if (!label) return null;
-          const isSelected = chosen === opt;
-          let btnStyle = 'bg-white border-slate-200 text-slate-700';
-
-          if (quizSubmitted) {
-            if (opt === correct) {
-              btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold';
-            } else if (isSelected && opt !== correct) {
-              btnStyle = 'bg-rose-50 border-rose-500 text-rose-900';
-            }
-          } else if (isSelected) {
-            btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-semibold';
-          }
-
-          return (
-            <button
-              key={opt}
-              type="button"
-              disabled={quizSubmitted}
-              onClick={() =>
-                setQuizAnswers((prev) => ({ ...prev, [q.Quiz_ID]: opt }))
-              }
-              className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition ${btnStyle}`}
-            >
-              <span className="font-bold mr-2">{opt}.</span>
-              {cleanQuizText(label)}
-            </button>
-          );
-        })}
-      </div>
-
-      {quizSubmitted && q.Explanation && (
-        <p className="text-xs text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
-          <span className="font-bold text-slate-800">Explanation: </span>
-          {cleanQuizText(q.Explanation)}
-        </p>
-      )}
-    </div>
-  );
-})}
+                    })}
+					
                     <button
                       type="button"
                       onClick={() => setQuizSubmitted(true)}

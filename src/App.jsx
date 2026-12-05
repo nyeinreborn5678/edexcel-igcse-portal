@@ -1669,7 +1669,7 @@ export default function App() {
                                 >
                                   <span className="font-bold mr-2">{opt}.</span>
                                   //{formatChemistryText(prepareMathContent(label))}
-								  formatChemistryText(prepareMathContent(String(label).replace(/\$(\d)/g, '\\$$1')))}
+									  {formatChemistryText(prepareMathContent(String(label).replace(/\$(\d)/g, '\\$$1')))}
                                 </button>
                               );
                             })}

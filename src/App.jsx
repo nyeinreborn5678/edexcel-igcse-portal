@@ -310,6 +310,15 @@ function prepareMathContent(text = '') {
     .join('');
 }
 */
+function cleanQuizText(val = '') {
+  const cleaned = String(val || '')
+    .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')
+    .replace(/(?:\.\s*\/\/\d+\.|\.\s*\d+\.\s+(?=[A-Z]))[\s\S]*$/, '')
+    .trim();
+  const safeMath = cleaned.replace(/\$(\d)/g, '\\$$1');
+  return formatChemistryText(prepareMathContent(safeMath)).replace(/\b60\s+∈\s+the\b/g, '60 in the');
+}
+
 function normalizeTutorBannerPhrases(text = '', alreadyGreeted = false) {
   let out = String(text || '').trim();
   if (!out) return '';
@@ -1624,11 +1633,7 @@ export default function App() {
                     {lessonQuizzes.map((q, idx) => {
                       const chosen = quizAnswers[q.Quiz_ID];
                       const correct = String(q.Correct_Option).trim().toUpperCase();
-					  const rawQ = String(q.Question_Text || '')
-						.replace(/^(?:\/\/\d+\.\s*|\d+\.\s*)+/, '')
-						.split(/(?:\.\s*\/\/\d+\.|\.\s*\d+\.\s+(?=[A-Z]))/)[0]
-						.trim()
-						.replace(/\$(\d)/g, '\\$$1');
+					   
                       return (
                         <div
                           key={q.Quiz_ID}
@@ -1638,7 +1643,7 @@ export default function App() {
 							//{idx + 1}. {formatChemistryText(prepareMathContent(q.Question_Text))}
 							//{idx + 1}. {formatChemistryText(prepareMathContent(String(q.Question_Text || '').split(/\/\/\d+\./)[0].trim()))}
                             //{idx + 1}. {formatChemistryText(q.Question_Text)}		
-							{idx + 1}. {formatChemistryText(prepareMathContent(rawQ))}
+							{idx + 1}. {cleanQuizText(q.Question_Text)}
                           </p>
                           <div className="space-y-1.5">
                             {['A', 'B', 'C', 'D'].map((opt) => {
@@ -1669,7 +1674,7 @@ export default function App() {
                                 >
                                   <span className="font-bold mr-2">{opt}.</span>
                                   //{formatChemistryText(prepareMathContent(label))}
-									  {formatChemistryText(prepareMathContent(String(label).replace(/\$(\d)/g, '\\$$1')))}
+									{cleanQuizText(q.Explanation)}
                                 </button>
                               );
                             })}

@@ -219,6 +219,7 @@ function prepareMathContent(text = '') {
       let s = seg;
 
       // Set notation (before general ^ replacements)
+	  s = s.replace(/\b([a-z0-9]+)\s+in\s+([A-Z][A-Za-z0-9]*)\b/g, '$1 ∈ $2');
       s = s.replace(/\b([A-Za-z0-9]+)\s*\^\s*([A-Za-z0-9]+)\b/g, '$1 ∩ $2');
       s = s.replace(/\b([A-Za-z0-9]+)\s+U\s+([A-Za-z0-9]+)\b/g, '$1 ∪ $2');
       s = s.replace(/\(A\s*∪\s*B\s*∪\s*C\)'/g, '(A ∪ B ∪ C)′');
@@ -1629,7 +1630,8 @@ export default function App() {
                           className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
                         >
                           <p className="text-sm font-semibold text-slate-900">
-							{idx + 1}. {formatChemistryText(prepareMathContent(q.Question_Text))}
+							//{idx + 1}. {formatChemistryText(prepareMathContent(q.Question_Text))}
+							{idx + 1}. {formatChemistryText(prepareMathContent(String(q.Question_Text || '').split(/\/\/\d+\./)[0].trim()))}
                             //{idx + 1}. {formatChemistryText(q.Question_Text)}							
                           </p>
                           <div className="space-y-1.5">

@@ -219,6 +219,7 @@ function prepareMathContent(text = '') {
       let s = seg;
 
       // Set notation (before general ^ replacements)
+	  s = s.replace(/\b([a-zA-Z]+)\s+in\s+([A-Z][A-Za-z0-9]*)\b/g, (m, left, right) => /^(is|are|was|were|be|been|being|am)$/i.test(left) ? m : `${left} ∈ ${right}`);
 	  s = s.replace(/\b([a-z0-9]+)\s+in\s+([A-Z][A-Za-z0-9]*)\b/g, '$1 ∈ $2');
       s = s.replace(/\b([A-Za-z0-9]+)\s*\^\s*([A-Za-z0-9]+)\b/g, '$1 ∩ $2');
       s = s.replace(/\b([A-Za-z0-9]+)\s+U\s+([A-Za-z0-9]+)\b/g, '$1 ∪ $2');
@@ -1623,7 +1624,11 @@ export default function App() {
                     {lessonQuizzes.map((q, idx) => {
                       const chosen = quizAnswers[q.Quiz_ID];
                       const correct = String(q.Correct_Option).trim().toUpperCase();
-
+					  const rawQ = String(q.Question_Text || '')
+						.replace(/^(?:\/\/\d+\.\s*|\d+\.\s*)+/, '')
+						.split(/(?:\.\s*\/\/\d+\.|\.\s*\d+\.\s+(?=[A-Z]))/)[0]
+						.trim()
+						.replace(/\$(\d)/g, '\\$$1');
                       return (
                         <div
                           key={q.Quiz_ID}
@@ -1631,8 +1636,9 @@ export default function App() {
                         >
                           <p className="text-sm font-semibold text-slate-900">
 							//{idx + 1}. {formatChemistryText(prepareMathContent(q.Question_Text))}
-							{idx + 1}. {formatChemistryText(prepareMathContent(String(q.Question_Text || '').split(/\/\/\d+\./)[0].trim()))}
-                            //{idx + 1}. {formatChemistryText(q.Question_Text)}							
+							//{idx + 1}. {formatChemistryText(prepareMathContent(String(q.Question_Text || '').split(/\/\/\d+\./)[0].trim()))}
+                            //{idx + 1}. {formatChemistryText(q.Question_Text)}		
+							{idx + 1}. {formatChemistryText(prepareMathContent(rawQ))}
                           </p>
                           <div className="space-y-1.5">
                             {['A', 'B', 'C', 'D'].map((opt) => {
@@ -1662,7 +1668,8 @@ export default function App() {
                                   className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition ${btnStyle}`}
                                 >
                                   <span className="font-bold mr-2">{opt}.</span>
-                                  {formatChemistryText(prepareMathContent(label))}
+                                  //{formatChemistryText(prepareMathContent(label))}
+								  formatChemistryText(prepareMathContent(String(label).replace(/\$(\d)/g, '\\$$1')))}
                                 </button>
                               );
                             })}
@@ -1671,7 +1678,8 @@ export default function App() {
                           {quizSubmitted && q.Explanation && (
                             <p className="text-xs text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
                               <span className="font-bold text-slate-800">Explanation: </span>
-                              {formatChemistryText(prepareMathContent(q.Explanation))}
+                             //{formatChemistryText(prepareMathContent(q.Explanation))}
+							  {formatChemistryText(prepareMathContent(String(q.Explanation).replace(/\$(\d)/g, '\\$$1')))}
                             </p>
                           )}
                         </div>

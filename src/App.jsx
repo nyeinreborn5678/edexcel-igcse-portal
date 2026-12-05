@@ -1685,6 +1685,14 @@ export default function App() {
                         </div>
                       );
                     })}*/
+					const cleanQuizText = (val = '') => {
+  const cleaned = String(val || '')
+    .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')
+    .replace(/(?:\.\s*\/\/\d+\.|\.\s*\d+\.\s+(?=[A-Z]))[\s\S]*$/, '')
+    .trim();
+  const safeMath = cleaned.replace(/\$(\d)/g, '\\$$1');
+  return formatChemistryText(prepareMathContent(safeMath)).replace(/\b60\s+∈\s+the\b/g, '60 in the');
+};
 {lessonQuizzes.map((q, idx) => {
   const chosen = quizAnswers[q.Quiz_ID];
   const correct = String(q.Correct_Option).trim().toUpperCase();

@@ -242,7 +242,7 @@ function prepareMathContent(text = '') {
   let out = formatChemistryText(formatSummaryNotes(restoreSheetFractionDates(text)));
   if (!out) return '';
 
-  // Fix any '^' that was already turned into '∩' in powers/indices (e.g. a ∩ {m+n}, a ∩ 2, 10 ∩ n)
+  // Restore '^' when turned into '∩' in index/power expressions (e.g. a ∩ {m+n}, a ∩ 2, 10 ∩ n)
   out = out.replace(
     /([A-Za-z0-9]+|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
     '$1^$2'
@@ -266,7 +266,7 @@ function prepareMathContent(text = '') {
     .map((seg) => {
       if (!seg) return seg;
 
-      // If already inside $...$, make sure \cap in an index/power isn't mangled
+      // If already inside $...$, keep exponents valid LaTeX rather than \cap
       if (seg.startsWith('$')) {
         return seg.replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1');
       }
@@ -286,12 +286,12 @@ function prepareMathContent(text = '') {
         }
       );
 
-      // Set notation
+      // Set notation (only convert '^' to '∩' between uppercase set symbols like A ^ B)
       s = s.replace(/\b([a-zA-Z0-9]+)\s+in\s+([A-Z][A-Za-z0-9]*)\b/g, (m, left, right) =>
         /^(is|are|was|were|be|been|being|am)$/i.test(left) ? m : `${left} ∈ ${right}`
       );
       s = s.replace(/\b([A-Za-z0-9]+)\s+subset\s+([A-Za-z0-9]+)\b/g, '$1 ⊂ $2');
-      s = s.replace(/\s*\^\s*/g, ' ∩ ');
+      s = s.replace(/\b([A-Z][A-Za-z0-9]*)\s*\^\s*([A-Z][A-Za-z0-9]*)\b/g, '$1 ∩ $2');
       s = s.replace(/\b([A-Za-z0-9]+)\s+U\s+([A-Za-z0-9]+)\b/g, '$1 ∪ $2');
       s = s.replace(/\(A\s*∪\s*B\s*∪\s*C\)'/g, '(A ∪ B ∪ C)′');
       s = s.replace(/\(A\s*∪\s*B\)'/g, '(A ∪ B)′');
@@ -797,7 +797,9 @@ export default function App() {
       );
       const priorAssistantCount = chatHistory.filter((m) => m.role === 'assistant').length;
       const rawAnswer = data.success ? data.answer : data.message || 'Unable to generate response.';
-      const cleanAnswer = normalizeTutorBannerPhrases(rawAnswer, priorAssistantCount >= 1);
+      const cleanAnswer = prepareMathContent(
+        normalizeTutorBannerPhrases(rawAnswer, priorAssistantCount >= 1)
+      );
 
       setChatHistory((prev) => [
         ...prev,

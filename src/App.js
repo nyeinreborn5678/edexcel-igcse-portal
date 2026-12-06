@@ -208,10 +208,28 @@ function formatChemistryText(text = '') {
     .replace(/\bBr2\b/g, 'Br₂')
     .replace(/\bI2\b/g, 'I₂');
 }
-
 function prepareMathContent(text = '') {
   let out = formatChemistryText(formatSummaryNotes(text));
   if (!out) return '';
+
+  // Restore caret when '^' was turned into '∩' inside index/power/standard-form expressions
+  out = out.replace(
+    /\b([A-Za-z0-9]+)\s*∩\s*(\{[^}]+\}|-?\d+|[a-zmnk])\b/g,
+    '$1^$2'
+  );
+
+  // Convert "(nth root of X)^Y" and "nth root of X" into LaTeX nth roots
+  out = out.replace(
+    /\(?\s*(\d+|[a-z])th\s+root\s+of\s+([^()]+?)\s*\)?\s*\^\s*(\{[^}]+\}|-?\d+|[A-Za-z0-9]+)/gi,
+    (_, n, inner, pow) => {
+      const cleanPow = String(pow).replace(/^\{|\}$/g, '');
+      return `$\\sqrt[${n}]{${inner.trim()}}^{${cleanPow}}$`;
+    }
+  );
+  out = out.replace(
+    /\b(\d+|[a-z])th\s+root\s+of\s+([A-Za-z0-9]+)/gi,
+    (_, n, inner) => `$\\sqrt[${n}]{${inner}}$`
+  );
 
   const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
   return segments
@@ -236,7 +254,7 @@ function prepareMathContent(text = '') {
       s = s.replace(/\bpi\b/gi, 'π');
       s = s.replace(/\bdeg\b/gi, '°');
       s = s.replace(/\bsqrt\(([^)]+)\)/gi, (_, inner) =>
-        `√(${inner.replace(/([a-zA-Z0-9])\*/g, '$1·')})`
+        `$\\sqrt{${inner.replace(/([a-zA-Z0-9])\*([a-zA-Z0-9])/g, '$1 \\cdot $2')}}$`
       );
       s = s.replace(/\+\/-/g, '±');
       s = s.replace(/-\/\+/g, '∓');

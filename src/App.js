@@ -242,9 +242,9 @@ function prepareMathContent(text = '') {
   let out = formatChemistryText(formatSummaryNotes(restoreSheetFractionDates(text)));
   if (!out) return '';
 
-  // Restore '^' when turned into '∩' in index expressions like a^m, 10^n, a^2
+  // Fix any '^' that was already turned into '∩' in powers/indices (e.g. a ∩ {m+n}, a ∩ 2, 10 ∩ n)
   out = out.replace(
-    /([A-Za-z0-9]+|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?\d+|[A-Za-z0-9]+)/g,
+    /([A-Za-z0-9]+|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
     '$1^$2'
   );
 
@@ -264,16 +264,22 @@ function prepareMathContent(text = '') {
   const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
   return segments
     .map((seg) => {
-      if (!seg || seg.startsWith('$')) return seg;
+      if (!seg) return seg;
+
+      // If already inside $...$, make sure \cap in an index/power isn't mangled
+      if (seg.startsWith('$')) {
+        return seg.replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1');
+      }
+
       let s = seg;
 
-      // Exponents / indices first so '^' becomes LaTeX instead of '∩'
+      // Convert exponents/indices first: a^2, a^{m+n}, a^{-n}, a^{m/n}, (a^m)^n, 10^n
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\^\(([^()]+)\)/g,
         (_, base, exp) => `$${base}^{${exp}}$`
       );
       s = s.replace(
-        /([A-Za-z0-9]+|\([^()]+\))\^(\{[^}]+\}|-?\d+|[a-zA-Z])/g,
+        /([A-Za-z0-9]+|\([^()]+\))\^(\{[^}]+\}|-?[A-Za-z0-9]+)/g,
         (_, base, exp) => {
           const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
           return `$${base}^${cleanExp}$`;
@@ -336,7 +342,6 @@ function cleanQuizText(val = '') {
   const formatted = formatChemistryText(prepareMathContent(safeMath))
     .replace(/\b60\s+∈\s+the\b/g, '60 in the');
 
-  // Convert LaTeX roots & powers into readable plain text for quiz buttons/questions
   return formatted
     .replace(/\\sqrt\[([^\]]+)\]\{([^}]+)\}/g, '$1√($2)')
     .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')

@@ -93,10 +93,15 @@ function toUnicodeSuperscript(str = '') {
 }
 
 function restoreSheetFractionDates(val = '') {
-  return String(val).replace(
-    /\b20\d{2}-0?([1-9]|1[0-2])-0?([1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)?\b/g,
-    (_, m, d) => `${Number(m)}/${Number(d)}`
-  );
+  return String(val)
+    .replace(
+      /\b20\d{2}[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)?\b/g,
+      (_, m, d) => `${Number(m)}/${Number(d)}`
+    )
+    .replace(
+      /\b(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])\/20\d{2}\b/g,
+      (_, m, d) => `${Number(m)}/${Number(d)}`
+    );
 }
 
 function formatSummaryNotes(text = '') {
@@ -239,7 +244,7 @@ function prepareMathContent(text = '') {
 
   // Restore '^' when turned into '∩' in index expressions like a^m, 10^n, a^2
   out = out.replace(
-    /(\b[A-Za-z0-9]+\b|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?\d+|[A-Za-z0-9]+)/g,
+    /([A-Za-z0-9]+|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?\d+|[A-Za-z0-9]+)/g,
     '$1^$2'
   );
 
@@ -247,7 +252,7 @@ function prepareMathContent(text = '') {
   out = out.replace(
     /\(?\s*(\d+|[a-z])th\s+root\s+of\s+([^()]+?)\s*\)?\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?\d+|[A-Za-z0-9]+)/gi,
     (_, n, inner, pow) => {
-      const cleanPow = String(pow).replace(/^\{|\}$/g, '');
+      const cleanPow = String(pow).replace(/^\(|\)$|^\{|\}$/g, '');
       return `$\\sqrt[${n}]{${inner.trim()}}^{${cleanPow}}$`;
     }
   );
@@ -262,12 +267,25 @@ function prepareMathContent(text = '') {
       if (!seg || seg.startsWith('$')) return seg;
       let s = seg;
 
+      // Exponents / indices first so '^' becomes LaTeX instead of '∩'
+      s = s.replace(
+        /([A-Za-z0-9]+|\([^()]+\))\^\(([^()]+)\)/g,
+        (_, base, exp) => `$${base}^{${exp}}$`
+      );
+      s = s.replace(
+        /([A-Za-z0-9]+|\([^()]+\))\^(\{[^}]+\}|-?\d+|[a-zA-Z])/g,
+        (_, base, exp) => {
+          const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
+          return `$${base}^${cleanExp}$`;
+        }
+      );
+
       // Set notation
       s = s.replace(/\b([a-zA-Z0-9]+)\s+in\s+([A-Z][A-Za-z0-9]*)\b/g, (m, left, right) =>
         /^(is|are|was|were|be|been|being|am)$/i.test(left) ? m : `${left} ∈ ${right}`
       );
       s = s.replace(/\b([A-Za-z0-9]+)\s+subset\s+([A-Za-z0-9]+)\b/g, '$1 ⊂ $2');
-      s = s.replace(/\b([A-Za-z0-9]+)\s*\^\s*([A-Za-z0-9]+)\b/g, '$1 ∩ $2');
+      s = s.replace(/\s*\^\s*/g, ' ∩ ');
       s = s.replace(/\b([A-Za-z0-9]+)\s+U\s+([A-Za-z0-9]+)\b/g, '$1 ∪ $2');
       s = s.replace(/\(A\s*∪\s*B\s*∪\s*C\)'/g, '(A ∪ B ∪ C)′');
       s = s.replace(/\(A\s*∪\s*B\)'/g, '(A ∪ B)′');
@@ -295,25 +313,13 @@ function prepareMathContent(text = '') {
       );
       s = s.replace(/\b([a-zA-Z0-9]+)\*([a-zA-Z0-9(])/g, '$1·$2');
 
-      // Greek & exponents (including (...) and {...})
+      // Greek
       s = s.replace(/\bDelta\s*([A-Za-z]+)/g, '$\\Delta $1$');
       s = s.replace(/Δ/g, '$\\Delta$');
       s = s.replace(/\btheta\b/g, '$\\theta$');
       s = s.replace(/\blambda\b/g, '$\\lambda$');
       s = s.replace(/\bmu\b/g, '$\\mu$');
       s = s.replace(/\bohm\b/gi, '$\\Omega$');
-
-      s = s.replace(
-        /(\b[A-Za-z0-9]+\b|\([^()]+\))\^\(([^()]+)\)/g,
-        (_, base, exp) => `$${base}^{${exp}}$`
-      );
-      s = s.replace(
-        /(\b[A-Za-z0-9]+\b|\([^()]+\))\^(\{[^}]+\}|-?\d+|[a-zA-Z])/g,
-        (_, base, exp) => {
-          const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
-          return `$${base}^${cleanExp}$`;
-        }
-      );
 
       s = s.replace(/\$\s*\$/g, ' ');
       return s;
@@ -330,8 +336,10 @@ function cleanQuizText(val = '') {
   const formatted = formatChemistryText(prepareMathContent(safeMath))
     .replace(/\b60\s+∈\s+the\b/g, '60 in the');
 
-  // Convert $base^{exp}$ / $base^exp$ to clean plain text with Unicode superscripts for quiz labels
+  // Convert LaTeX roots & powers into readable plain text for quiz buttons/questions
   return formatted
+    .replace(/\\sqrt\[([^\]]+)\]\{([^}]+)\}/g, '$1√($2)')
+    .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
     .replace(
       /\$([^$]+?)\^\{([^}]+)\}\$/g,
       (_, base, exp) => `${base.replace(/^\$|\$$/g, '')}${toUnicodeSuperscript(exp)}`
@@ -340,6 +348,7 @@ function cleanQuizText(val = '') {
       /\$([^$]+?)\^([^\s$]+)\$/g,
       (_, base, exp) => `${base.replace(/^\$|\$$/g, '')}${toUnicodeSuperscript(exp)}`
     )
+    .replace(/\\/g, '')
     .replace(/\$/g, '');
 }
 

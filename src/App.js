@@ -75,6 +75,30 @@ async function requestBackend(params, targetUrl = DEFAULT_SCRIPT_URL) {
   }
 }
 
+function toUnicodeSuperscript(str = '') {
+  const map = {
+    '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
+    '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+    '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾',
+    'a': 'ᵃ', 'b': 'ᵇ', 'c': 'ᶜ', 'd': 'ᵈ', 'e': 'ᵉ',
+    'f': 'ᶠ', 'g': 'ᵍ', 'h': 'ʰ', 'i': 'ⁱ', 'j': 'ʲ',
+    'k': 'ᵏ', 'l': 'ˡ', 'm': 'ᵐ', 'n': 'ⁿ', 'o': 'ᵒ',
+    'p': 'ᵖ', 'r': 'ʳ', 's': 'ˢ', 't': 'ᵗ', 'u': 'ᵘ',
+    'v': 'ᵛ', 'w': 'ʷ', 'x': 'ˣ', 'y': 'ʸ', 'z': 'ᶻ'
+  };
+  return String(str)
+    .split('')
+    .map((ch) => map[ch] || ch)
+    .join('');
+}
+
+function restoreSheetFractionDates(val = '') {
+  return String(val).replace(
+    /\b20\d{2}-0?([1-9]|1[0-2])-0?([1-9]|[12]\d|3[01])(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)?\b/g,
+    (_, m, d) => `${Number(m)}/${Number(d)}`
+  );
+}
+
 function formatSummaryNotes(text = '') {
   return String(text)
     .replace(/\r\n/g, '\n')
@@ -208,19 +232,20 @@ function formatChemistryText(text = '') {
     .replace(/\bBr2\b/g, 'Br₂')
     .replace(/\bI2\b/g, 'I₂');
 }
+
 function prepareMathContent(text = '') {
-  let out = formatChemistryText(formatSummaryNotes(text));
+  let out = formatChemistryText(formatSummaryNotes(restoreSheetFractionDates(text)));
   if (!out) return '';
 
-  // Restore caret when '^' was turned into '∩' inside index/power/standard-form expressions
+  // Restore '^' when turned into '∩' in index expressions like a^m, 10^n, a^2
   out = out.replace(
-    /\b([A-Za-z0-9]+)\s*∩\s*(\{[^}]+\}|-?\d+|[a-zmnk])\b/g,
+    /(\b[A-Za-z0-9]+\b|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?\d+|[A-Za-z0-9]+)/g,
     '$1^$2'
   );
 
-  // Convert "(nth root of X)^Y" and "nth root of X" into LaTeX nth roots
+  // Convert nth root expressions
   out = out.replace(
-    /\(?\s*(\d+|[a-z])th\s+root\s+of\s+([^()]+?)\s*\)?\s*\^\s*(\{[^}]+\}|-?\d+|[A-Za-z0-9]+)/gi,
+    /\(?\s*(\d+|[a-z])th\s+root\s+of\s+([^()]+?)\s*\)?\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?\d+|[A-Za-z0-9]+)/gi,
     (_, n, inner, pow) => {
       const cleanPow = String(pow).replace(/^\{|\}$/g, '');
       return `$\\sqrt[${n}]{${inner.trim()}}^{${cleanPow}}$`;
@@ -279,11 +304,11 @@ function prepareMathContent(text = '') {
       s = s.replace(/\bohm\b/gi, '$\\Omega$');
 
       s = s.replace(
-        /\b([A-Za-z0-9]+)\^\(([^()]+)\)/g,
+        /(\b[A-Za-z0-9]+\b|\([^()]+\))\^\(([^()]+)\)/g,
         (_, base, exp) => `$${base}^{${exp}}$`
       );
       s = s.replace(
-        /\b([A-Za-z0-9]+)\^(\{[^}]+\}|-?\d+|[a-zA-Z])/g,
+        /(\b[A-Za-z0-9]+\b|\([^()]+\))\^(\{[^}]+\}|-?\d+|[a-zA-Z])/g,
         (_, base, exp) => {
           const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
           return `$${base}^${cleanExp}$`;
@@ -297,13 +322,25 @@ function prepareMathContent(text = '') {
 }
 
 function cleanQuizText(val = '') {
-  const cleaned = String(val || '')
+  const cleaned = restoreSheetFractionDates(val)
     .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')
     .replace(/(?:\.\s*\/\/\d+\.|\.\s*\d+\.\s+(?=[A-Z]))[\s\S]*$/, '')
     .trim();
   const safeMath = cleaned.replace(/\$(\d)/g, '\\$$1');
-  return formatChemistryText(prepareMathContent(safeMath))
+  const formatted = formatChemistryText(prepareMathContent(safeMath))
     .replace(/\b60\s+∈\s+the\b/g, '60 in the');
+
+  // Convert $base^{exp}$ / $base^exp$ to clean plain text with Unicode superscripts for quiz labels
+  return formatted
+    .replace(
+      /\$([^$]+?)\^\{([^}]+)\}\$/g,
+      (_, base, exp) => `${base.replace(/^\$|\$$/g, '')}${toUnicodeSuperscript(exp)}`
+    )
+    .replace(
+      /\$([^$]+?)\^([^\s$]+)\$/g,
+      (_, base, exp) => `${base.replace(/^\$|\$$/g, '')}${toUnicodeSuperscript(exp)}`
+    )
+    .replace(/\$/g, '');
 }
 
 /*

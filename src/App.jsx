@@ -242,7 +242,7 @@ function prepareMathContent(text = '') {
   let out = formatChemistryText(formatSummaryNotes(restoreSheetFractionDates(text)));
   if (!out) return '';
 
-  // Fix any '^' that was already turned into '∩' in powers/indices (e.g. a ∩ {m+n}, a ∩ 2, 10 ∩ n)
+  // Fix any '^' that was already turned into '∩' in powers/indices (e.g. a ∩ {m+n}, a ∩ (m+n), a ∩ 2, 10 ∩ n)
   out = out.replace(
     /([A-Za-z0-9]+|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
     '$1^$2'
@@ -273,16 +273,32 @@ function prepareMathContent(text = '') {
 
       let s = seg;
 
-      // Convert exponents/indices first: a^2, a^{m+n}, a^{-n}, a^{m/n}, (a^m)^n, 10^n
+      // Helper to strip nested $ from inner expressions when wrapping in $...$
+      const stripDollar = (v = '') => String(v).replace(/\$/g, '');
+
+      // Handle nested power like (a^m)^n or (a^(m))^n first
+      s = s.replace(
+        /\(([A-Za-z0-9]+)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)\)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
+        (_, base, innerExp, outerExp) => {
+          const b = stripDollar(base);
+          const e1 = stripDollar(innerExp).replace(/^\(|\)$|^\{|\}$/g, '');
+          const e2 = stripDollar(outerExp).replace(/^\(|\)$|^\{|\}$/g, '');
+          return `$\\left(${b}^{${e1}}\\right)^{${e2}}$`;
+        }
+      );
+
+      // Convert exponents/indices: a^2, a^(m+n), a^{m+n}, a^(-n), a^{-n}, a^(m/n), a^{m/n}, 10^n
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*\(([^()]+)\)/g,
-        (_, base, exp) => `$${base}^{${exp.trim()}}$`
+        (_, base, exp) => `$${stripDollar(base)}^{${stripDollar(exp).trim()}}$`
       );
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*(\{[^}]+\}|-?[A-Za-z0-9]+)/g,
         (_, base, exp) => {
-          const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
-          return `$${base}^${cleanExp}$`;
+          const b = stripDollar(base);
+          const e = stripDollar(exp);
+          const cleanExp = e.startsWith('{') ? e : `{${e}}`;
+          return `$${b}^${cleanExp}$`;
         }
       );
 
@@ -303,7 +319,7 @@ function prepareMathContent(text = '') {
       s = s.replace(/\bpi\b/gi, 'π');
       s = s.replace(/\bdeg\b/gi, '°');
       s = s.replace(/\bsqrt\(([^)]+)\)/gi, (_, inner) =>
-        `$\\sqrt{${inner.replace(/([a-zA-Z0-9])\*([a-zA-Z0-9])/g, '$1 \\cdot $2')}}$`
+        `$\\sqrt{${stripDollar(inner).replace(/([a-zA-Z0-9])\*([a-zA-Z0-9])/g, '$1 \\cdot $2')}}$`
       );
       s = s.replace(/\+\/-/g, '±');
       s = s.replace(/-\/\+/g, '∓');

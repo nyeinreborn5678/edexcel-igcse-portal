@@ -75,6 +75,14 @@ async function requestBackend(params, targetUrl = DEFAULT_SCRIPT_URL) {
   }
 }
 
+function formatSummaryNotes(text = '') {
+  return String(text)
+    .replace(/\r\n/g, '\n')
+    .replace(/(\S)\s+(?=\d+\.\s+(?:Indices|Surds|Standard Form|Factors|Equations|Graphs|Angles|Trigonometry|Mensuration|Vectors|Matrices|Probability|Statistics)\b)/gi, '$1\n\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function toUnicodeSuperscript(str = '') {
   const map = {
     '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',

@@ -242,6 +242,9 @@ function prepareMathContent(text = '') {
   let out = formatChemistryText(formatSummaryNotes(restoreSheetFractionDates(text)));
   if (!out) return '';
 
+  // Remove stray \left / \right tokens so KaTeX never fails on unpaired delimiters
+  out = out.replace(/\\(?:left|right)/g, '');
+
   // Fix any '^' that was already turned into '∩' in powers/indices (e.g. a ∩ {m+n}, a ∩ (m+n), a ∩ 2, 10 ∩ n)
   out = out.replace(
     /([A-Za-z0-9]+|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
@@ -273,33 +276,37 @@ function prepareMathContent(text = '') {
 
       let s = seg;
 
-      // Helper to strip nested $ from inner expressions when wrapping in $...$
-      const stripDollar = (v = '') => String(v).replace(/\$/g, '');
+      // Protect any newly created $...$ spans with placeholders so subsequent regexes never double-wrap or leave '$' inside math
+      const mathTokens = [];
+      const stashMath = (latex) => {
+        const idx = mathTokens.length;
+        mathTokens.push(latex);
+        return `@@MATH${idx}@@`;
+      };
 
-      // Handle nested power like (a^m)^n or (a^(m))^n first
+      const unwrapExp = (exp = '') =>
+        String(exp)
+          .replace(/^\(|\)$|^\{|\}$/g, '')
+          .replace(/\$/g, '')
+          .trim();
+
+      // 1. Nested powers like (a^m)^n, (a^(m))^n, (a^{m+n})^2
       s = s.replace(
         /\(([A-Za-z0-9]+)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)\)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
-        (_, base, innerExp, outerExp) => {
-          const b = stripDollar(base);
-          const e1 = stripDollar(innerExp).replace(/^\(|\)$|^\{|\}$/g, '');
-          const e2 = stripDollar(outerExp).replace(/^\(|\)$|^\{|\}$/g, '');
-          return `$\\left(${b}^{${e1}}\\right)^{${e2}}$`;
-        }
+        (_, base, innerExp, outerExp) =>
+          stashMath(`$(${base.replace(/\$/g, '')}^{${unwrapExp(innerExp)}})^{${unwrapExp(outerExp)}}$`)
       );
 
-      // Convert exponents/indices: a^2, a^(m+n), a^{m+n}, a^(-n), a^{-n}, a^(m/n), a^{m/n}, 10^n
+      // 2. Parenthesized exponents like a^(m+n), a^(-n), a^(m/n), (ab)^(1/2)
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*\(([^()]+)\)/g,
-        (_, base, exp) => `$${stripDollar(base)}^{${stripDollar(exp).trim()}}$`
+        (_, base, exp) => stashMath(`$${base.replace(/\$/g, '')}^{${unwrapExp(exp)}}$`)
       );
+
+      // 3. Braced or unbraced exponents like a^{m+n}, a^{-n}, a^{m/n}, a^2, 10^n
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*(\{[^}]+\}|-?[A-Za-z0-9]+)/g,
-        (_, base, exp) => {
-          const b = stripDollar(base);
-          const e = stripDollar(exp);
-          const cleanExp = e.startsWith('{') ? e : `{${e}}`;
-          return `$${b}^${cleanExp}$`;
-        }
+        (_, base, exp) => stashMath(`$${base.replace(/\$/g, '')}^{${unwrapExp(exp)}}$`)
       );
 
       // Set notation (only convert '^' to '∩' between uppercase set symbols like A ^ B)
@@ -319,7 +326,7 @@ function prepareMathContent(text = '') {
       s = s.replace(/\bpi\b/gi, 'π');
       s = s.replace(/\bdeg\b/gi, '°');
       s = s.replace(/\bsqrt\(([^)]+)\)/gi, (_, inner) =>
-        `$\\sqrt{${stripDollar(inner).replace(/([a-zA-Z0-9])\*([a-zA-Z0-9])/g, '$1 \\cdot $2')}}$`
+        stashMath(`$\\sqrt{${inner.replace(/\$/g, '').replace(/([a-zA-Z0-9])\*([a-zA-Z0-9])/g, '$1 \\cdot $2')}}$`)
       );
       s = s.replace(/\+\/-/g, '±');
       s = s.replace(/-\/\+/g, '∓');
@@ -336,12 +343,15 @@ function prepareMathContent(text = '') {
       s = s.replace(/\b([a-zA-Z0-9]+)\*([a-zA-Z0-9(])/g, '$1·$2');
 
       // Greek
-      s = s.replace(/\bDelta\s*([A-Za-z]+)/g, '$\\Delta $1$');
-      s = s.replace(/Δ/g, '$\\Delta$');
-      s = s.replace(/\btheta\b/g, '$\\theta$');
-      s = s.replace(/\blambda\b/g, '$\\lambda$');
-      s = s.replace(/\bmu\b/g, '$\\mu$');
-      s = s.replace(/\bohm\b/gi, '$\\Omega$');
+      s = s.replace(/\bDelta\s*([A-Za-z]+)/g, (_, sym) => stashMath(`$\\Delta ${sym}$`));
+      s = s.replace(/Δ/g, () => stashMath('$\\Delta$'));
+      s = s.replace(/\btheta\b/g, () => stashMath('$\\theta$'));
+      s = s.replace(/\blambda\b/g, () => stashMath('$\\lambda$'));
+      s = s.replace(/\bmu\b/g, () => stashMath('$\\mu$'));
+      s = s.replace(/\bohm\b/gi, () => stashMath('$\\Omega$'));
+
+      // Restore math tokens
+      s = s.replace(/@@MATH(\d+)@@/g, (_, idx) => mathTokens[Number(idx)] || '');
 
       s = s.replace(/\$\s*\$/g, ' ');
       return s;

@@ -75,14 +75,6 @@ async function requestBackend(params, targetUrl = DEFAULT_SCRIPT_URL) {
   }
 }
 
-function formatSummaryNotes(text = '') {
-  return String(text)
-    .replace(/\r\n/g, '\n')
-    .replace(/(\S)\s+(?=\d+\.\s+(?:Indices|Surds|Standard Form|Factors|Equations|Graphs|Angles|Trigonometry|Mensuration|Vectors|Matrices|Probability|Statistics)\b)/gi, '$1\n\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
 function toUnicodeSuperscript(str = '') {
   const map = {
     '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
@@ -110,6 +102,15 @@ function restoreSheetFractionDates(val = '') {
       /\b(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])\/20\d{2}\b/g,
       (_, m, d) => `${Number(m)}/${Number(d)}`
     );
+}
+
+function formatSummaryNotes(text = '') {
+  return String(text)
+    .replace(/\r\n/g, '\n')
+    .replace(/(\S)\s+(\d+\.\s+)/g, '$1\n\n$2')
+    .replace(/(^|\n\n)\d+\.\s+/g, '$1• ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function formatChemistryText(text = '') {
@@ -241,13 +242,13 @@ function prepareMathContent(text = '') {
   let out = formatChemistryText(formatSummaryNotes(restoreSheetFractionDates(text)));
   if (!out) return '';
 
-  // Restore '^' when turned into '∩' in index/power expressions (e.g. a ∩ {m+n}, a ∩ 2, 10 ∩ n)
+  // Fix any '^' that was already turned into '∩' in powers/indices (e.g. a ∩ {m+n}, a ∩ 2, 10 ∩ n)
   out = out.replace(
     /([A-Za-z0-9]+|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
     '$1^$2'
   );
 
-  // Convert nth root expressions (including fractional power like (nth root of x)^{m})
+  // Convert nth root expressions
   out = out.replace(
     /\(?\s*(\d+|[a-z])th\s+root\s+of\s+([^()]+?)\s*\)?\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?\d+|[A-Za-z0-9]+)/gi,
     (_, n, inner, pow) => {
@@ -265,25 +266,24 @@ function prepareMathContent(text = '') {
     .map((seg) => {
       if (!seg) return seg;
 
-      // If already inside $...$, keep exponents valid LaTeX rather than \cap
+      // If already inside $...$, make sure \cap in an index/power isn't mangled
       if (seg.startsWith('$')) {
         return seg.replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1');
       }
 
       let s = seg;
 
-      // Convert exponents with curly braces { ... } so the entire brace content becomes the superscript
+      // Convert exponents/indices first: a^2, a^{m+n}, a^{-n}, a^{m/n}, (a^m)^n, 10^n
       s = s.replace(
-        /([A-Za-z0-9]+|\([^()]+\))\^\(([^()]+)\)/g,
+        /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*\(([^()]+)\)/g,
         (_, base, exp) => `$${base}^{${exp.trim()}}$`
       );
       s = s.replace(
-        /([A-Za-z0-9]+|\([^()]+\))\^(\{[^}]+\})/g,
-        (_, base, exp) => `$${base}^${exp}$`
-      );
-      s = s.replace(
-        /([A-Za-z0-9]+|\([^()]+\))\^(-?[A-Za-z0-9]+)/g,
-        (_, base, exp) => `$${base}^{${exp}}$`
+        /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*(\{[^}]+\}|-?[A-Za-z0-9]+)/g,
+        (_, base, exp) => {
+          const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
+          return `$${base}^${cleanExp}$`;
+        }
       );
 
       // Set notation (only convert '^' to '∩' between uppercase set symbols like A ^ B)
@@ -327,7 +327,6 @@ function prepareMathContent(text = '') {
       s = s.replace(/\bmu\b/g, '$\\mu$');
       s = s.replace(/\bohm\b/gi, '$\\Omega$');
 
-      // Merge adjacent $...$ math segments cleanly without leaving stray '$'
       s = s.replace(/\$\s*\$/g, ' ');
       return s;
     })
@@ -798,9 +797,7 @@ export default function App() {
       );
       const priorAssistantCount = chatHistory.filter((m) => m.role === 'assistant').length;
       const rawAnswer = data.success ? data.answer : data.message || 'Unable to generate response.';
-      const cleanAnswer = prepareMathContent(
-        normalizeTutorBannerPhrases(rawAnswer, priorAssistantCount >= 1)
-      );
+      const cleanAnswer = normalizeTutorBannerPhrases(rawAnswer, priorAssistantCount >= 1);
 
       setChatHistory((prev) => [
         ...prev,

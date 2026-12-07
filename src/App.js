@@ -248,7 +248,7 @@ function prepareMathContent(text = '') {
     '$1^$2'
   );
 
-  // Convert nth root expressions
+  // Convert nth root expressions (including fractional power like (nth root of x)^{m})
   out = out.replace(
     /\(?\s*(\d+|[a-z])th\s+root\s+of\s+([^()]+?)\s*\)?\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?\d+|[A-Za-z0-9]+)/gi,
     (_, n, inner, pow) => {
@@ -273,17 +273,18 @@ function prepareMathContent(text = '') {
 
       let s = seg;
 
-      // Convert exponents/indices first: a^2, a^{m+n}, a^{-n}, a^{m/n}, (a^m)^n, 10^n
+      // Convert exponents with curly braces { ... } so the entire brace content becomes the superscript
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\^\(([^()]+)\)/g,
-        (_, base, exp) => `$${base}^{${exp}}$`
+        (_, base, exp) => `$${base}^{${exp.trim()}}$`
       );
       s = s.replace(
-        /([A-Za-z0-9]+|\([^()]+\))\^(\{[^}]+\}|-?[A-Za-z0-9]+)/g,
-        (_, base, exp) => {
-          const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
-          return `$${base}^${cleanExp}$`;
-        }
+        /([A-Za-z0-9]+|\([^()]+\))\^(\{[^}]+\})/g,
+        (_, base, exp) => `$${base}^${exp}$`
+      );
+      s = s.replace(
+        /([A-Za-z0-9]+|\([^()]+\))\^(-?[A-Za-z0-9]+)/g,
+        (_, base, exp) => `$${base}^{${exp}}$`
       );
 
       // Set notation (only convert '^' to '∩' between uppercase set symbols like A ^ B)
@@ -327,6 +328,7 @@ function prepareMathContent(text = '') {
       s = s.replace(/\bmu\b/g, '$\\mu$');
       s = s.replace(/\bohm\b/gi, '$\\Omega$');
 
+      // Merge adjacent $...$ math segments cleanly without leaving stray '$'
       s = s.replace(/\$\s*\$/g, ' ');
       return s;
     })

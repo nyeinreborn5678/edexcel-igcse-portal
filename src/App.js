@@ -112,15 +112,6 @@ function restoreSheetFractionDates(val = '') {
     );
 }
 
-function formatSummaryNotes(text = '') {
-  return String(text)
-    .replace(/\r\n/g, '\n')
-    .replace(/(\S)\s+(\d+\.\s+)/g, '$1\n\n$2')
-    .replace(/(^|\n\n)\d+\.\s+/g, '$1• ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
 function formatChemistryText(text = '') {
   return String(text)
     // Units & concentration/enthalpy/rate expressions

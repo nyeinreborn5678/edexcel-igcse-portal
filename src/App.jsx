@@ -534,6 +534,62 @@ function parseWorksheetItems(rawValue = '') {
   });
 }
 
+function buildGuidedSteps(lesson = {}, quizzes = []) {
+  const steps = [];
+  const rawBlocks = String(lesson.Summary_Notes || '')
+    .split(/\r?\n\s*\n|(?=(\S)\s+(?:\d+\.|•)\s+)/)
+    .map((b) => String(b || '').trim())
+    .filter((b) => b && !/^[•\d.]+$/.test(b));
+
+  steps.push({
+    phase: 'THINK FIRST',
+    badge: 'THINK FIRST',
+    heading: lesson.Lesson_Title || 'Lesson Overview',
+    sublabel: `${lesson.Unit_Topic || 'Core Topic'} • ~${lesson.Duration_Min || 20} mins`,
+    body: `Before reviewing "${lesson.Lesson_Title || 'this topic'}", focus on the core rules, definitions, and mark-scheme steps required for Pearson Edexcel IGCSE.`
+  });
+
+  rawBlocks.forEach((block, idx) => {
+    const cleanBlock = block.replace(/^[•\d.]+\s*/, '').trim();
+    const colonIdx = cleanBlock.indexOf(':');
+    const hasLeadTerm = colonIdx > 0 && colonIdx < 48;
+
+    steps.push({
+      phase: 'LEARN',
+      badge: 'LEARN',
+      heading: hasLeadTerm ? cleanBlock.slice(0, colonIdx).trim() : `Key Point ${idx + 1}`,
+      sublabel: lesson.Unit_Topic || lesson.Lesson_ID,
+      body: hasLeadTerm ? cleanBlock.slice(colonIdx + 1).trim() : cleanBlock
+    });
+  });
+
+  if (Array.isArray(quizzes) && quizzes.length > 0) {
+    steps.push({
+      phase: 'QUIZ',
+      badge: 'QUIZ',
+      heading: 'Checkpoint Practice Quiz',
+      sublabel: `${quizzes.length} Question${quizzes.length === 1 ? '' : 's'}`,
+      body: 'Answer the practice questions below and check your working before the recap.'
+    });
+  }
+
+  steps.push({
+    phase: 'RECAP',
+    badge: 'RECAP',
+    heading: 'Examiner Recap & Mastery Check',
+    sublabel: lesson.Lesson_ID || 'Recap',
+    body:
+      lesson.Examiner_Tip ||
+      'Review key formulas, definitions, and mark-scheme requirements, then mark this lesson as completed.'
+  });
+
+  return steps.map((item, index, arr) => ({
+    ...item,
+    partNumber: index + 1,
+    totalParts: arr.length
+  }));
+}
+
 export default function App() {
   const [scriptUrl, setScriptUrl] = useState(
     () => localStorage.getItem('edexcel_script_url') || DEFAULT_SCRIPT_URL
@@ -569,6 +625,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('home');
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [selectedLesson, setSelectedLesson] = useState(null);
+  const [lessonViewMode, setLessonViewMode] = useState('guided');
+  const [guidedStepIndex, setGuidedStepIndex] = useState(0);
   const [paperSubjectCode, setPaperSubjectCode] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -786,6 +844,7 @@ export default function App() {
     setPortalData(null);
     setSelectedSubject(null);
     setSelectedLesson(null);
+    setGuidedStepIndex(0);
     setPaperSubjectCode('');
     setShowAnnouncementsPanel(false);
     setActiveTab('home');
@@ -1044,6 +1103,17 @@ export default function App() {
       (q) => String(q.Lesson_ID).trim() === String(selectedLesson.Lesson_ID).trim()
     );
   }, [portalData, selectedLesson]);
+
+  const guidedSteps = useMemo(() => {
+    if (!selectedLesson) return [];
+    return buildGuidedSteps(selectedLesson, lessonQuizzes);
+  }, [selectedLesson, lessonQuizzes]);
+
+  const currentGuidedStep = useMemo(() => {
+    if (!guidedSteps.length) return null;
+    const safeIdx = Math.min(Math.max(guidedStepIndex, 0), guidedSteps.length - 1);
+    return guidedSteps[safeIdx];
+  }, [guidedSteps, guidedStepIndex]);
 
   const lessonSlides = useMemo(() => {
     const allSlides = Array.isArray(portalData?.slides) ? portalData.slides : [];
@@ -1543,6 +1613,7 @@ export default function App() {
                           key={lesson.Lesson_ID}
                           onClick={() => {
                             setSelectedLesson(lesson);
+                            setGuidedStepIndex(0);
                             setQuizAnswers({});
                             setQuizSubmitted(false);
                           }}
@@ -1585,7 +1656,35 @@ export default function App() {
                     <ChevronLeft className="w-4 h-4" /> Lessons
                   </button>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="inline-flex rounded-xl bg-slate-200/80 p-0.5 border border-slate-300/70">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLessonViewMode('guided');
+                          setGuidedStepIndex(0);
+                        }}
+                        className={`px-3 py-1.5 rounded-[10px] text-xs font-bold transition ${
+                          lessonViewMode === 'guided'
+                            ? 'bg-blue-600 text-white shadow-sm'
+                            : 'text-slate-700 hover:text-slate-900'
+                        }`}
+                      >
+                        Guided Step Mode
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLessonViewMode('full')}
+                        className={`px-3 py-1.5 rounded-[10px] text-xs font-bold transition ${
+                          lessonViewMode === 'full'
+                            ? 'bg-slate-900 text-white shadow-sm'
+                            : 'text-slate-700 hover:text-slate-900'
+                        }`}
+                      >
+                        Full Notes
+                      </button>
+                    </div>
+
                     {isAdmin && (
                       <button
                         type="button"
@@ -1684,109 +1783,269 @@ export default function App() {
 
                 <SlidesSection slides={lessonSlides} compact />
 
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
-                    Summary Notes
-                  </h3>
-                  <div className="space-y-3.5 text-sm text-slate-800 leading-loose">
-                    {prepareMathContent(selectedLesson.Summary_Notes)
-                      .split(/\n\s*\n/)
-                      .filter(Boolean)
-                      .map((block, index) => (
-                        <div key={index} className="leading-relaxed">
-                          <FormattedTutorMessage content={block} />
+                {lessonViewMode === 'guided' && currentGuidedStep ? (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold tracking-wider">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {['THINK FIRST', 'LEARN', 'QUIZ', 'RECAP'].map((phaseName) => {
+                            const isCurrentPhase = currentGuidedStep.phase === phaseName;
+                            return (
+                              <span
+                                key={phaseName}
+                                className={`px-2 py-0.5 rounded ${
+                                  isCurrentPhase
+                                    ? 'bg-blue-600 text-white'
+                                    : 'bg-slate-100 text-slate-500'
+                                }`}
+                              >
+                                {phaseName}
+                              </span>
+                            );
+                          })}
                         </div>
-                      ))}
-                  </div>
-                </div>
+                        <span className="text-slate-500 shrink-0">
+                          Part {currentGuidedStep.partNumber} of {currentGuidedStep.totalParts}
+                        </span>
+                      </div>
 
-                {selectedLesson.Examiner_Tip && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
-                    <Lightbulb className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                    <div className="min-w-0 flex-1">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
-                        Pearson Edexcel Examiner Tip
-                      </h4>
-                      <div className="text-xs text-amber-900 mt-1.5 leading-loose">
-                        <FormattedTutorMessage content={formatChemistryText(prepareMathContent(selectedLesson.Examiner_Tip))} />
+                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-blue-600 transition-all duration-300"
+                          style={{
+                            width: `${Math.round(
+                              (currentGuidedStep.partNumber / currentGuidedStep.totalParts) * 100
+                            )}%`
+                          }}
+                        />
                       </div>
                     </div>
-                  </div>
-                )}
 
-                {lessonQuizzes.length > 0 && (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                        <HelpCircle className="w-4 h-4 text-blue-600" />
-                        Topic Practice Quiz ({lessonQuizzes.length} Questions)
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-800">
+                          {currentGuidedStep.badge}
+                        </span>
+                        <span className="text-[11px] text-slate-500">{currentGuidedStep.sublabel}</span>
+                      </div>
+
+                      <h3 className="text-base font-bold text-slate-900">
+                        {currentGuidedStep.heading}
                       </h3>
+
+                      <div className="text-sm text-slate-800 leading-loose">
+                        <FormattedTutorMessage content={prepareMathContent(currentGuidedStep.body)} />
+                      </div>
                     </div>
 
-                    {lessonQuizzes.map((q, idx) => {
-                      const chosen = quizAnswers[q.Quiz_ID];
-                      const correct = String(q.Correct_Option).trim().toUpperCase();
+                    {currentGuidedStep.phase === 'QUIZ' && lessonQuizzes.length > 0 && (
+                      <div className="space-y-4 pt-1">
+                        {lessonQuizzes.map((q, idx) => {
+                          const chosen = quizAnswers[q.Quiz_ID];
+                          const correct = String(q.Correct_Option).trim().toUpperCase();
 
-                      return (
-                        <div
-                          key={q.Quiz_ID}
-                          className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
-                        >
-                          <p className="text-sm font-semibold text-slate-900">
-                            {idx + 1}. {cleanQuizText(q.Question_Text)}
-                          </p>
-                          <div className="space-y-1.5">
-                            {['A', 'B', 'C', 'D'].map((opt) => {
-                              const label = q[`Option_${opt}`];
-                              if (!label) return null;
-                              const isSelected = chosen === opt;
-                              let btnStyle = 'bg-white border-slate-200 text-slate-700';
+                          return (
+                            <div
+                              key={q.Quiz_ID}
+                              className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
+                            >
+                              <p className="text-sm font-semibold text-slate-900">
+                                {idx + 1}. {cleanQuizText(q.Question_Text)}
+                              </p>
+                              <div className="space-y-1.5">
+                                {['A', 'B', 'C', 'D'].map((opt) => {
+                                  const label = q[`Option_${opt}`];
+                                  if (!label) return null;
+                                  const isSelected = chosen === opt;
+                                  let btnStyle = 'bg-white border-slate-200 text-slate-700';
 
-                              if (quizSubmitted) {
-                                if (opt === correct) {
-                                  btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold';
-                                } else if (isSelected && opt !== correct) {
-                                  btnStyle = 'bg-rose-50 border-rose-500 text-rose-900';
-                                }
-                              } else if (isSelected) {
-                                btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-semibold';
-                              }
-
-                              return (
-                                <button
-                                  key={opt}
-                                  type="button"
-                                  disabled={quizSubmitted}
-                                  onClick={() =>
-                                    setQuizAnswers((prev) => ({ ...prev, [q.Quiz_ID]: opt }))
+                                  if (quizSubmitted) {
+                                    if (opt === correct) {
+                                      btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold';
+                                    } else if (isSelected && opt !== correct) {
+                                      btnStyle = 'bg-rose-50 border-rose-500 text-rose-900';
+                                    }
+                                  } else if (isSelected) {
+                                    btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-semibold';
                                   }
-                                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition ${btnStyle}`}
-                                >
-                                  <span className="font-bold mr-2">{opt}.</span>
-                                  {cleanQuizText(label)}
-                                </button>
-                              );
-                            })}
-                          </div>
 
-                          {quizSubmitted && q.Explanation && (
-                            <p className="text-xs text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
-                              <span className="font-bold text-slate-800">Explanation: </span>
-                              {cleanQuizText(q.Explanation)}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
+                                  return (
+                                    <button
+                                      key={opt}
+                                      type="button"
+                                      disabled={quizSubmitted}
+                                      onClick={() =>
+                                        setQuizAnswers((prev) => ({ ...prev, [q.Quiz_ID]: opt }))
+                                      }
+                                      className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition ${btnStyle}`}
+                                    >
+                                      <span className="font-bold mr-2">{opt}.</span>
+                                      {cleanQuizText(label)}
+                                    </button>
+                                  );
+                                })}
+                              </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setQuizSubmitted(true)}
-                      className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
-                    >
-                      Check Quiz Answers
-                    </button>
+                              {quizSubmitted && q.Explanation && (
+                                <p className="text-xs text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
+                                  <span className="font-bold text-slate-800">Explanation: </span>
+                                  {cleanQuizText(q.Explanation)}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        <button
+                          type="button"
+                          onClick={() => setQuizSubmitted(true)}
+                          className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
+                        >
+                          Check Quiz Answers
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        disabled={guidedStepIndex === 0}
+                        onClick={() => setGuidedStepIndex((prev) => Math.max(0, prev - 1))}
+                        className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-bold text-slate-800 transition"
+                      >
+                        ← Back
+                      </button>
+
+                      {guidedStepIndex < guidedSteps.length - 1 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGuidedStepIndex((prev) => Math.min(guidedSteps.length - 1, prev + 1))
+                          }
+                          className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition shadow-sm"
+                        >
+                          Continue →
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => toggleLessonComplete(selectedLesson.Lesson_ID)}
+                          className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-sm"
+                        >
+                          {completedLessons.includes(selectedLesson.Lesson_ID)
+                            ? 'Completed ✓'
+                            : 'Finish & Mark Completed'}
+                        </button>
+                      )}
+                    </div>
                   </div>
+                ) : (
+                  <>
+                    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+                        Summary Notes
+                      </h3>
+                      <div className="space-y-3.5 text-sm text-slate-800 leading-loose">
+                        {prepareMathContent(selectedLesson.Summary_Notes)
+                          .split(/\n\s*\n/)
+                          .filter(Boolean)
+                          .map((block, index) => (
+                            <div key={index} className="leading-relaxed">
+                              <FormattedTutorMessage content={block} />
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+
+                    {selectedLesson.Examiner_Tip && (
+                      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
+                        <Lightbulb className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                            Pearson Edexcel Examiner Tip
+                          </h4>
+                          <div className="text-xs text-amber-900 mt-1.5 leading-loose">
+                            <FormattedTutorMessage content={formatChemistryText(prepareMathContent(selectedLesson.Examiner_Tip))} />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {lessonQuizzes.length > 0 && (
+                      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                            <HelpCircle className="w-4 h-4 text-blue-600" />
+                            Topic Practice Quiz ({lessonQuizzes.length} Questions)
+                          </h3>
+                        </div>
+
+                        {lessonQuizzes.map((q, idx) => {
+                          const chosen = quizAnswers[q.Quiz_ID];
+                          const correct = String(q.Correct_Option).trim().toUpperCase();
+
+                          return (
+                            <div
+                              key={q.Quiz_ID}
+                              className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
+                            >
+                              <p className="text-sm font-semibold text-slate-900">
+                                {idx + 1}. {cleanQuizText(q.Question_Text)}
+                              </p>
+                              <div className="space-y-1.5">
+                                {['A', 'B', 'C', 'D'].map((opt) => {
+                                  const label = q[`Option_${opt}`];
+                                  if (!label) return null;
+                                  const isSelected = chosen === opt;
+                                  let btnStyle = 'bg-white border-slate-200 text-slate-700';
+
+                                  if (quizSubmitted) {
+                                    if (opt === correct) {
+                                      btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold';
+                                    } else if (isSelected && opt !== correct) {
+                                      btnStyle = 'bg-rose-50 border-rose-500 text-rose-900';
+                                    }
+                                  } else if (isSelected) {
+                                    btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-semibold';
+                                  }
+
+                                  return (
+                                    <button
+                                      key={opt}
+                                      type="button"
+                                      disabled={quizSubmitted}
+                                      onClick={() =>
+                                        setQuizAnswers((prev) => ({ ...prev, [q.Quiz_ID]: opt }))
+                                      }
+                                      className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition ${btnStyle}`}
+                                    >
+                                      <span className="font-bold mr-2">{opt}.</span>
+                                      {cleanQuizText(label)}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {quizSubmitted && q.Explanation && (
+                                <p className="text-xs text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
+                                  <span className="font-bold text-slate-800">Explanation: </span>
+                                  {cleanQuizText(q.Explanation)}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        <button
+                          type="button"
+                          onClick={() => setQuizSubmitted(true)}
+                          className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
+                        >
+                          Check Quiz Answers
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}

@@ -534,6 +534,45 @@ function parseWorksheetItems(rawValue = '') {
   });
 }
 
+function extractLearnHighlight(bodyText = '') {
+  const text = String(bodyText || '').trim();
+  if (!text) return { highlightLabel: '', highlightText: '', detailText: '' };
+
+  const clauses = text
+    .split(/(?<=[.;])\s+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const formulaClauses = clauses.filter((c) =>
+    /(=|×|→|\^|\$|√|≤|≥|≠|±|CO₂|H₂O|Δ)/.test(c)
+  );
+
+  if (formulaClauses.length > 0) {
+    const picked = formulaClauses.slice(0, 2);
+    const pickedSet = new Set(picked);
+    const rest = clauses.filter((c) => !pickedSet.has(c)).join(' ').trim();
+    return {
+      highlightLabel: 'KEY FORMULA',
+      highlightText: picked.join(' • '),
+      detailText: rest
+    };
+  }
+
+  if (clauses.length >= 2 && clauses[0].length <= 145) {
+    return {
+      highlightLabel: 'KEY DEFINITION',
+      highlightText: clauses[0],
+      detailText: clauses.slice(1).join(' ').trim()
+    };
+  }
+
+  return {
+    highlightLabel: '',
+    highlightText: '',
+    detailText: text
+  };
+}
+
 function buildGuidedSteps(lesson = {}, quizzes = []) {
   const steps = [];
   const rawBlocks = String(lesson.Summary_Notes || '')
@@ -553,13 +592,17 @@ function buildGuidedSteps(lesson = {}, quizzes = []) {
     const cleanBlock = block.replace(/^[•\d.]+\s*/, '').trim();
     const colonIdx = cleanBlock.indexOf(':');
     const hasLeadTerm = colonIdx > 0 && colonIdx < 48;
+    const rawBody = hasLeadTerm ? cleanBlock.slice(colonIdx + 1).trim() : cleanBlock;
+    const extracted = extractLearnHighlight(rawBody);
 
     steps.push({
       phase: 'LEARN',
       badge: 'LEARN',
       heading: hasLeadTerm ? cleanBlock.slice(0, colonIdx).trim() : `Key Point ${idx + 1}`,
       sublabel: lesson.Unit_Topic || lesson.Lesson_ID,
-      body: hasLeadTerm ? cleanBlock.slice(colonIdx + 1).trim() : cleanBlock
+      highlightLabel: extracted.highlightLabel,
+      highlightText: extracted.highlightText,
+      body: extracted.detailText || rawBody
     });
   });
 
@@ -1821,7 +1864,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-2.5">
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-800">
                           {currentGuidedStep.badge}
@@ -1833,9 +1876,24 @@ export default function App() {
                         {currentGuidedStep.heading}
                       </h3>
 
-                      <div className="text-sm text-slate-800 leading-loose">
-                        <FormattedTutorMessage content={prepareMathContent(currentGuidedStep.body)} />
-                      </div>
+                      {currentGuidedStep.phase === 'LEARN' && currentGuidedStep.highlightText && (
+                        <div className="rounded-xl bg-blue-50/90 border border-blue-200 p-3.5 space-y-1">
+                          <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider text-blue-700 bg-blue-100 px-2 py-0.5 rounded">
+                            {currentGuidedStep.highlightLabel || 'KEY CONCEPT'}
+                          </span>
+                          <div className="text-sm font-semibold text-slate-900 leading-relaxed pt-0.5">
+                            <FormattedTutorMessage
+                              content={prepareMathContent(currentGuidedStep.highlightText)}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {currentGuidedStep.body && (
+                        <div className="text-sm text-slate-800 leading-loose">
+                          <FormattedTutorMessage content={prepareMathContent(currentGuidedStep.body)} />
+                        </div>
+                      )}
                     </div>
 
                     {currentGuidedStep.phase === 'QUIZ' && lessonQuizzes.length > 0 && (

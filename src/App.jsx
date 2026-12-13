@@ -749,7 +749,6 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('home');
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [selectedLesson, setSelectedLesson] = useState(null);
-  const [lessonViewMode, setLessonViewMode] = useState('guided');
   const [guidedStepIndex, setGuidedStepIndex] = useState(0);
   const [zoomedImage, setZoomedImage] = useState(null);
   const [failedImageUrls, setFailedImageUrls] = useState({});
@@ -1788,34 +1787,6 @@ export default function App() {
                   </button>
 
                   <div className="flex items-center gap-2 flex-wrap">
-                    <div className="inline-flex rounded-xl bg-slate-200/80 p-0.5 border border-slate-300/70">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLessonViewMode('guided');
-                          setGuidedStepIndex(0);
-                        }}
-                        className={`px-3 py-1.5 rounded-[10px] text-xs font-bold transition ${
-                          lessonViewMode === 'guided'
-                            ? 'bg-blue-600 text-white shadow-sm'
-                            : 'text-slate-700 hover:text-slate-900'
-                        }`}
-                      >
-                        Guided Step Mode
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLessonViewMode('full')}
-                        className={`px-3 py-1.5 rounded-[10px] text-xs font-bold transition ${
-                          lessonViewMode === 'full'
-                            ? 'bg-slate-900 text-white shadow-sm'
-                            : 'text-slate-700 hover:text-slate-900'
-                        }`}
-                      >
-                        Full Notes
-                      </button>
-                    </div>
-
                     {isAdmin && (
                       <button
                         type="button"
@@ -1914,7 +1885,7 @@ export default function App() {
 
                 <SlidesSection slides={lessonSlides} compact />
 
-                {lessonViewMode === 'guided' && currentGuidedStep ? (
+                {currentGuidedStep && (
                   <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2 text-[11px] font-bold tracking-wider">
@@ -2145,113 +2116,6 @@ export default function App() {
                       )}
                     </div>
                   </div>
-                ) : (
-                  <>
-                    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
-                        Summary Notes
-                      </h3>
-                      <div className="space-y-3.5 text-sm text-slate-800 leading-loose">
-                        {prepareMathContent(selectedLesson.Summary_Notes)
-                          .split(/\n\s*\n/)
-                          .filter(Boolean)
-                          .map((block, index) => (
-                            <div key={index} className="leading-relaxed">
-                              <FormattedTutorMessage content={block} />
-                            </div>
-                          ))}
-                      </div>
-                    </div>
-
-                    {selectedLesson.Examiner_Tip && (
-                      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
-                        <Lightbulb className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                        <div className="min-w-0 flex-1">
-                          <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
-                            Pearson Edexcel Examiner Tip
-                          </h4>
-                          <div className="text-xs text-amber-900 mt-1.5 leading-loose">
-                            <FormattedTutorMessage content={formatChemistryText(prepareMathContent(selectedLesson.Examiner_Tip))} />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {lessonQuizzes.length > 0 && (
-                      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                            <HelpCircle className="w-4 h-4 text-blue-600" />
-                            Topic Practice Quiz ({lessonQuizzes.length} Questions)
-                          </h3>
-                        </div>
-
-                        {lessonQuizzes.map((q, idx) => {
-                          const chosen = quizAnswers[q.Quiz_ID];
-                          const correct = String(q.Correct_Option).trim().toUpperCase();
-
-                          return (
-                            <div
-                              key={q.Quiz_ID}
-                              className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
-                            >
-                              <p className="text-sm font-semibold text-slate-900">
-                                {idx + 1}. {cleanQuizText(q.Question_Text)}
-                              </p>
-                              <div className="space-y-1.5">
-                                {['A', 'B', 'C', 'D'].map((opt) => {
-                                  const label = q[`Option_${opt}`];
-                                  if (!label) return null;
-                                  const isSelected = chosen === opt;
-                                  let btnStyle = 'bg-white border-slate-200 text-slate-700';
-
-                                  if (quizSubmitted) {
-                                    if (opt === correct) {
-                                      btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold';
-                                    } else if (isSelected && opt !== correct) {
-                                      btnStyle = 'bg-rose-50 border-rose-500 text-rose-900';
-                                    }
-                                  } else if (isSelected) {
-                                    btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-semibold';
-                                  }
-
-                                  return (
-                                    <button
-                                      key={opt}
-                                      type="button"
-                                      disabled={quizSubmitted}
-                                      onClick={() =>
-                                        setQuizAnswers((prev) => ({ ...prev, [q.Quiz_ID]: opt }))
-                                      }
-                                      className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition ${btnStyle}`}
-                                    >
-                                      <span className="font-bold mr-2">{opt}.</span>
-                                      {cleanQuizText(label)}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-
-                              {quizSubmitted && q.Explanation && (
-                                <p className="text-xs text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
-                                  <span className="font-bold text-slate-800">Explanation: </span>
-                                  {cleanQuizText(q.Explanation)}
-                                </p>
-                              )}
-                            </div>
-                          );
-                        })}
-
-                        <button
-                          type="button"
-                          onClick={() => setQuizSubmitted(true)}
-                          className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
-                        >
-                          Check Quiz Answers
-                        </button>
-                      </div>
-                    )}
-                  </>
                 )}
               </div>
             )}

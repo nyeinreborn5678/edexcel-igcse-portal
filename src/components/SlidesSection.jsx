@@ -130,7 +130,7 @@ export default function SlidesSection({
           Lesson Slides &amp; Presentations
         </h2>
         <p className="text-xs text-slate-500 mt-0.5">
-          Tap &ldquo;Load Slides&rdquo; to open the presentation on demand without slowing down the portal.
+          Tap &ldquo;Load Slides&rdquo; to open the presentation.
         </p>
       </div>
 

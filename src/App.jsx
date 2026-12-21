@@ -1857,7 +1857,7 @@ export default function App() {
                     {currentGuidedStep && (
                       <div className="space-y-2 pt-1">
                         <div className="flex items-center justify-between gap-2 text-[11px] font-bold tracking-wider">
-                          <div className="flex items-center gap-4 overflow-x-auto">
+                          <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
                             {['THINK FIRST', 'LEARN', 'QUIZ', 'RECAP'].map((phaseName) => {
                               const isCurrentPhase = currentGuidedStep.phase === phaseName;
                               const targetIdx = guidedSteps.findIndex((s) => s.phase === phaseName);
@@ -1886,9 +1886,6 @@ export default function App() {
                               );
                             })}
                           </div>
-                          <span className="text-slate-500 shrink-0">
-                            Part {currentGuidedStep.partNumber} of {currentGuidedStep.totalParts}
-                          </span>
                         </div>
 
                         <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -1915,6 +1912,9 @@ export default function App() {
                         <h3 className="text-lg font-bold text-slate-950">
                           {currentGuidedStep.heading}
                         </h3>
+                        <p className="text-xs font-semibold text-slate-500">
+                          Part {currentGuidedStep.partNumber} of {currentGuidedStep.totalParts}
+                        </p>
                       </div>
 
                       {currentGuidedStep.highlightText && (

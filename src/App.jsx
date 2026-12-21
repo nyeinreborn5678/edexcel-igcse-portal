@@ -59,6 +59,25 @@ function resolveRenderableImageUrl(rawUrl = '') {
   return clean;
 }
 
+function toEmbedVideoUrl(rawUrl = '') {
+  const url = String(rawUrl || '').trim();
+  if (!url) return '';
+
+  const ytMatch = url.match(
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i
+  );
+  if (ytMatch?.[1]) {
+    return `https://www.youtube.com/embed/${ytMatch[1]}`;
+  }
+
+  const driveMatch = url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (driveMatch?.[1]) {
+    return `https://drive.google.com/file/d/${driveMatch[1]}/preview`;
+  }
+
+  return '';
+}
+
 function normalizePhaseName(rawPhase = '') {
   const upper = String(rawPhase || '').trim().toUpperCase();
   if (upper.includes('THINK')) return 'THINK FIRST';
@@ -148,16 +167,6 @@ function restoreSheetFractionDates(val = '') {
       (_, m, d) => `${Number(m)}/${Number(d)}`
     );
 }
-/*
-function formatSummaryNotes(text = '') {
-  return String(text)
-    .replace(/\\n/g, '\n')
-    .replace(/\r\n/g, '\n')
-    .replace(/(\S)\s+(\d+\.\s+)/g, '$1\n\n$2')
-    .replace(/(^|\n\n)\d+\.\s+/g, '$1• ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}*/
 
 function formatSummaryNotes(text = '') {
   return String(text)
@@ -1462,6 +1471,8 @@ export default function App() {
     );
   }
 
+  const embedVideoUrl = toEmbedVideoUrl(selectedLesson?.Video_URL);
+
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 pb-24 flex flex-col">
       <header className="bg-slate-900 text-white px-4 py-3.5 sticky top-0 z-30 shadow-md">
@@ -1788,11 +1799,11 @@ export default function App() {
             )}
 
             {selectedSubject && selectedLesson && (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <button
                     onClick={() => setSelectedLesson(null)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 px-3 py-2 rounded-xl"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-slate-950 bg-white border border-slate-200 px-3 py-2 rounded-xl"
                   >
                     <ChevronLeft className="w-4 h-4" /> Lessons
                   </button>
@@ -1829,141 +1840,89 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-md">
-                      {selectedLesson.Subject_ID} • {selectedLesson.Lesson_ID}
-                    </span>
-                    <span className="text-slate-500">{selectedLesson.Unit_Topic}</span>
-                  </div>
-                  <h2 className="text-xl font-bold text-slate-900 mt-2">
-                    {selectedLesson.Lesson_Title}
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-2">
-                    Duration: {selectedLesson.Duration_Min} mins • Instructor: Nyein Thu Aye
-                  </p>
-                </div>
-
-                {selectedLesson.Video_URL && (
-                  <a
-                    href={selectedLesson.Video_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="w-full py-3.5 px-4 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm flex items-center justify-between shadow-sm transition"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <PlayCircle className="w-5 h-5" /> Watch Video Lesson
-                    </span>
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
-                )}
-
-                {(worksheetItems.length > 0 || selectedLesson.Mark_Scheme_URL) && (
-                  <div className="space-y-3">
-                    {worksheetItems.length > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {worksheetItems.map((ws, idx) => (
-                          <a
-                            key={`${ws.url}-${idx}`}
-                            href={ws.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="bg-white border border-slate-200 hover:border-blue-400 rounded-2xl p-3.5 text-xs font-semibold text-slate-800 flex items-center justify-between gap-2 shadow-sm transition"
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                              <span className="truncate">{ws.label}</span>
-                            </span>
-                            <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          </a>
-                        ))}
-                      </div>
-                    )}
-
-                    {selectedLesson.Mark_Scheme_URL && (
-                      <a
-                        href={selectedLesson.Mark_Scheme_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="w-full sm:w-auto inline-flex bg-white border border-slate-200 hover:border-emerald-400 rounded-2xl p-3.5 text-xs font-semibold text-slate-800 items-center gap-2 shadow-sm transition"
-                      >
-                        <Award className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>Mark Scheme PDF</span>
-                      </a>
-                    )}
-                  </div>
-                )}
-
-                <SlidesSection slides={lessonSlides} compact />
-
-                {currentGuidedStep && (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold tracking-wider">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {['THINK FIRST', 'LEARN', 'QUIZ', 'RECAP'].map((phaseName) => {
-                            const isCurrentPhase = currentGuidedStep.phase === phaseName;
-                            const targetIdx = guidedSteps.findIndex((s) => s.phase === phaseName);
-                            const isAvailable = targetIdx !== -1;
-
-                            return (
-                              <button
-                                key={phaseName}
-                                type="button"
-                                disabled={!isAvailable}
-                                onClick={() => {
-                                  if (isAvailable) {
-                                    setGuidedStepIndex(targetIdx);
-                                  }
-                                }}
-                                className={`px-2 py-0.5 rounded transition ${
-                                  isCurrentPhase
-                                    ? 'bg-blue-600 text-white shadow-sm'
-                                    : isAvailable
-                                    ? 'bg-slate-100 text-slate-700 hover:bg-blue-100 hover:text-blue-800 cursor-pointer'
-                                    : 'bg-slate-100/60 text-slate-300 cursor-not-allowed'
-                                }`}
-                              >
-                                {phaseName}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <span className="text-slate-500 shrink-0">
-                          Part {currentGuidedStep.partNumber} of {currentGuidedStep.totalParts}
-                        </span>
-                      </div>
-
-                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-blue-600 transition-all duration-300"
-                          style={{
-                            width: `${Math.round(
-                              (currentGuidedStep.partNumber / currentGuidedStep.totalParts) * 100
-                            )}%`
-                          }}
-                        />
-                      </div>
+                <article className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm divide-y divide-slate-200">
+                  {/* Lesson title & phase navigation */}
+                  <div className="px-5 py-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-500 flex-wrap">
+                      <span>
+                        {selectedLesson.Subject_ID} · {selectedLesson.Lesson_ID} · {selectedLesson.Unit_Topic}
+                      </span>
+                      <span>{selectedLesson.Duration_Min} mins · Nyein Thu Aye</span>
                     </div>
 
-                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-800">
-                          {currentGuidedStep.badge}
-                        </span>
-                        <span className="text-[11px] text-slate-500">{currentGuidedStep.sublabel}</span>
+                    <h2 className="text-xl font-bold text-slate-950 leading-snug">
+                      {selectedLesson.Lesson_Title}
+                    </h2>
+
+                    {currentGuidedStep && (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold tracking-wider">
+                          <div className="flex items-center gap-4 overflow-x-auto">
+                            {['THINK FIRST', 'LEARN', 'QUIZ', 'RECAP'].map((phaseName) => {
+                              const isCurrentPhase = currentGuidedStep.phase === phaseName;
+                              const targetIdx = guidedSteps.findIndex((s) => s.phase === phaseName);
+                              const isAvailable = targetIdx !== -1;
+
+                              return (
+                                <button
+                                  key={phaseName}
+                                  type="button"
+                                  disabled={!isAvailable}
+                                  onClick={() => {
+                                    if (isAvailable) {
+                                      setGuidedStepIndex(targetIdx);
+                                    }
+                                  }}
+                                  className={`pb-1 border-b-2 whitespace-nowrap transition ${
+                                    isCurrentPhase
+                                      ? 'border-blue-600 text-blue-700'
+                                      : isAvailable
+                                      ? 'border-transparent text-slate-600 hover:text-slate-950 cursor-pointer'
+                                      : 'border-transparent text-slate-300 cursor-not-allowed'
+                                  }`}
+                                >
+                                  {phaseName}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <span className="text-slate-500 shrink-0">
+                            Part {currentGuidedStep.partNumber} of {currentGuidedStep.totalParts}
+                          </span>
+                        </div>
+
+                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-blue-600 transition-all duration-300"
+                            style={{
+                              width: `${Math.round(
+                                (currentGuidedStep.partNumber / currentGuidedStep.totalParts) * 100
+                              )}%`
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Continuous editorial step content */}
+                  {currentGuidedStep && (
+                    <div className="px-5 py-6 space-y-5">
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
+                          {currentGuidedStep.badge} · {currentGuidedStep.sublabel}
+                        </p>
+                        <h3 className="text-lg font-bold text-slate-950">
+                          {currentGuidedStep.heading}
+                        </h3>
                       </div>
 
-                      <h3 className="text-base font-bold text-slate-900">
-                        {currentGuidedStep.heading}
-                      </h3>
-
                       {currentGuidedStep.highlightText && (
-                        <div className="rounded-xl bg-blue-50/90 border border-blue-200 p-3.5 space-y-1">
-                          <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider text-blue-700 bg-blue-100 px-2 py-0.5 rounded">
+                        <div className="border-l-2 border-blue-600 pl-4 py-0.5 space-y-1">
+                          <span className="block text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
                             {currentGuidedStep.highlightLabel || 'KEY CONCEPT'}
                           </span>
-                          <div className="text-sm font-semibold text-slate-900 leading-relaxed pt-0.5">
+                          <div className="text-sm font-semibold text-slate-900 leading-relaxed">
                             <FormattedTutorMessage
                               content={prepareMathContent(currentGuidedStep.highlightText)}
                             />
@@ -1972,13 +1931,13 @@ export default function App() {
                       )}
 
                       {currentGuidedStep.body && (
-                        <div className="text-sm text-slate-800 leading-loose">
+                        <div className="text-[15px] text-slate-800 leading-loose">
                           <FormattedTutorMessage content={prepareMathContent(currentGuidedStep.body)} />
                         </div>
                       )}
 
                       {currentGuidedStep.imageUrl && !failedImageUrls[currentGuidedStep.imageUrl] && (
-                        <figure className="rounded-xl bg-white border border-slate-200 p-2.5 space-y-2 shadow-xs">
+                        <figure className="space-y-2 pt-1">
                           <div
                             onClick={() =>
                               setZoomedImage({
@@ -1986,7 +1945,7 @@ export default function App() {
                                 caption: currentGuidedStep.imageCaption || currentGuidedStep.heading
                               })
                             }
-                            className="relative group cursor-zoom-in overflow-hidden rounded-lg bg-slate-100 flex items-center justify-center"
+                            className="relative group cursor-zoom-in overflow-hidden rounded-lg bg-slate-50 flex items-center justify-center"
                           >
                             <img
                               src={currentGuidedStep.imageUrl}
@@ -1998,14 +1957,14 @@ export default function App() {
                                   [currentGuidedStep.imageUrl]: true
                                 }))
                               }
-                              className="w-full max-h-80 object-contain mx-auto transition-transform duration-200 group-hover:scale-[1.01]"
+                              className="w-full max-h-96 object-contain mx-auto transition-transform duration-200 group-hover:scale-[1.01]"
                             />
-                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900/80 text-white text-[10px] font-semibold backdrop-blur-xs">
+                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900/75 text-white text-[10px] font-semibold">
                               <ZoomIn className="w-3 h-3" /> Tap to zoom
                             </span>
                           </div>
                           {currentGuidedStep.imageCaption && (
-                            <figcaption className="text-[11px] text-slate-600 text-center font-medium px-2">
+                            <figcaption className="text-xs text-slate-500">
                               {currentGuidedStep.imageCaption}
                             </figcaption>
                           )}
@@ -2017,117 +1976,189 @@ export default function App() {
                           href={currentGuidedStep.imageUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-2 text-xs font-semibold text-blue-600 bg-white border border-slate-200 px-3 py-2 rounded-xl hover:border-blue-400"
+                          className="inline-flex items-center gap-2 text-xs font-semibold text-blue-700 hover:underline"
                         >
                           <ImageIcon className="w-4 h-4" />
                           <span>Open Diagram in New Tab</span>
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       )}
-                    </div>
 
-                    {currentGuidedStep.phase === 'QUIZ' && lessonQuizzes.length > 0 && (
-                      <div className="space-y-4 pt-1">
-                        {lessonQuizzes.map((q, idx) => {
-                          const chosen = quizAnswers[q.Quiz_ID];
-                          const correct = String(q.Correct_Option).trim().toUpperCase();
-
-                          return (
-                            <div
-                              key={q.Quiz_ID}
-                              className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
-                            >
-                              <p className="text-sm font-semibold text-slate-900">
-                                {idx + 1}. {cleanQuizText(q.Question_Text)}
-                              </p>
-                              <div className="space-y-1.5">
-                                {['A', 'B', 'C', 'D'].map((opt) => {
-                                  const label = q[`Option_${opt}`];
-                                  if (!label) return null;
-                                  const isSelected = chosen === opt;
-                                  let btnStyle = 'bg-white border-slate-200 text-slate-700';
-
-                                  if (quizSubmitted) {
-                                    if (opt === correct) {
-                                      btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold';
-                                    } else if (isSelected && opt !== correct) {
-                                      btnStyle = 'bg-rose-50 border-rose-500 text-rose-900';
-                                    }
-                                  } else if (isSelected) {
-                                    btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-semibold';
-                                  }
-
-                                  return (
-                                    <button
-                                      key={opt}
-                                      type="button"
-                                      disabled={quizSubmitted}
-                                      onClick={() =>
-                                        setQuizAnswers((prev) => ({ ...prev, [q.Quiz_ID]: opt }))
-                                      }
-                                      className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition ${btnStyle}`}
-                                    >
-                                      <span className="font-bold mr-2">{opt}.</span>
-                                      {cleanQuizText(label)}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-
-                              {quizSubmitted && q.Explanation && (
-                                <p className="text-xs text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
-                                  <span className="font-bold text-slate-800">Explanation: </span>
-                                  {cleanQuizText(q.Explanation)}
-                                </p>
-                              )}
+                      {currentGuidedStep.phase === 'LEARN' && selectedLesson.Video_URL && (
+                        <div className="space-y-2 pt-1">
+                          {embedVideoUrl ? (
+                            <div className="aspect-video w-full overflow-hidden rounded-lg bg-slate-950">
+                              <iframe
+                                src={embedVideoUrl}
+                                title={selectedLesson.Lesson_Title}
+                                className="w-full h-full"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                              />
                             </div>
-                          );
-                        })}
+                          ) : null}
+                          <a
+                            href={selectedLesson.Video_URL}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline"
+                          >
+                            <PlayCircle className="w-4 h-4" />
+                            <span>Open Video Lesson in New Tab</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+                      )}
 
-                        <button
-                          type="button"
-                          onClick={() => setQuizSubmitted(true)}
-                          className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
-                        >
-                          Check Quiz Answers
-                        </button>
-                      </div>
-                    )}
+                      {currentGuidedStep.phase === 'QUIZ' && lessonQuizzes.length > 0 && (
+                        <div className="space-y-4 pt-2 border-t border-slate-200">
+                          {lessonQuizzes.map((q, idx) => {
+                            const chosen = quizAnswers[q.Quiz_ID];
+                            const correct = String(q.Correct_Option).trim().toUpperCase();
 
-                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
-                      <button
-                        type="button"
-                        disabled={guidedStepIndex === 0}
-                        onClick={() => setGuidedStepIndex((prev) => Math.max(0, prev - 1))}
-                        className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-bold text-slate-800 transition"
-                      >
-                        ← Back
-                      </button>
+                            return (
+                              <div
+                                key={q.Quiz_ID}
+                                className="pb-4 border-b border-slate-200 last:border-b-0 space-y-2.5"
+                              >
+                                <p className="text-sm font-semibold text-slate-900">
+                                  {idx + 1}. {cleanQuizText(q.Question_Text)}
+                                </p>
+                                <div className="space-y-1.5">
+                                  {['A', 'B', 'C', 'D'].map((opt) => {
+                                    const label = q[`Option_${opt}`];
+                                    if (!label) return null;
+                                    const isSelected = chosen === opt;
+                                    let btnStyle = 'bg-white border-slate-200 text-slate-700';
 
-                      {guidedStepIndex < guidedSteps.length - 1 ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setGuidedStepIndex((prev) => Math.min(guidedSteps.length - 1, prev + 1))
-                          }
-                          className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition shadow-sm"
-                        >
-                          Continue →
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => toggleLessonComplete(selectedLesson.Lesson_ID)}
-                          className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-sm"
-                        >
-                          {completedLessons.includes(selectedLesson.Lesson_ID)
-                            ? 'Completed ✓'
-                            : 'Finish & Mark Completed'}
-                        </button>
+                                    if (quizSubmitted) {
+                                      if (opt === correct) {
+                                        btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold';
+                                      } else if (isSelected && opt !== correct) {
+                                        btnStyle = 'bg-rose-50 border-rose-500 text-rose-900';
+                                      }
+                                    } else if (isSelected) {
+                                      btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-semibold';
+                                    }
+
+                                    return (
+                                      <button
+                                        key={opt}
+                                        type="button"
+                                        disabled={quizSubmitted}
+                                        onClick={() =>
+                                          setQuizAnswers((prev) => ({ ...prev, [q.Quiz_ID]: opt }))
+                                        }
+                                        className={`w-full text-left px-3.5 py-2.5 rounded-lg border text-xs transition ${btnStyle}`}
+                                      >
+                                        <span className="font-bold mr-2">{opt}.</span>
+                                        {cleanQuizText(label)}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                {quizSubmitted && q.Explanation && (
+                                  <p className="text-xs text-slate-600 border-l-2 border-slate-300 pl-3 py-1">
+                                    <span className="font-bold text-slate-800">Explanation: </span>
+                                    {cleanQuizText(q.Explanation)}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+
+                          <button
+                            type="button"
+                            onClick={() => setQuizSubmitted(true)}
+                            className="w-full py-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
+                          >
+                            Check Quiz Answers
+                          </button>
+                        </div>
+                      )}
+
+                      {(worksheetItems.length > 0 || selectedLesson.Mark_Scheme_URL) && (
+                        <div className="border-t border-slate-200 divide-y divide-slate-200 text-xs">
+                          {worksheetItems.map((ws, idx) => (
+                            <a
+                              key={`${ws.url}-${idx}`}
+                              href={ws.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="py-3 flex items-center justify-between gap-2 text-slate-800 hover:text-blue-700 font-medium"
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                                <span className="truncate">{ws.label}</span>
+                              </span>
+                              <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            </a>
+                          ))}
+                          {selectedLesson.Mark_Scheme_URL && (
+                            <a
+                              href={selectedLesson.Mark_Scheme_URL}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="py-3 flex items-center justify-between gap-2 text-slate-800 hover:text-emerald-700 font-medium"
+                            >
+                              <span className="flex items-center gap-2">
+                                <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+                                <span>Mark Scheme PDF</span>
+                              </span>
+                              <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            </a>
+                          )}
+                        </div>
+                      )}
+
+                      {lessonSlides.length > 0 && (
+                        <details className="border-t border-slate-200 pt-3">
+                          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-700 hover:text-blue-700">
+                            Teaching Slides ({lessonSlides.length})
+                          </summary>
+                          <div className="pt-3">
+                            <SlidesSection slides={lessonSlides} compact />
+                          </div>
+                        </details>
                       )}
                     </div>
+                  )}
+
+                  {/* Step navigation */}
+                  <div className="px-5 py-3.5 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      disabled={guidedStepIndex === 0}
+                      onClick={() => setGuidedStepIndex((prev) => Math.max(0, prev - 1))}
+                      className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-bold text-slate-800 transition"
+                    >
+                      ← Back
+                    </button>
+
+                    {guidedStepIndex < guidedSteps.length - 1 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setGuidedStepIndex((prev) => Math.min(guidedSteps.length - 1, prev + 1))
+                        }
+                        className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
+                      >
+                        Continue →
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toggleLessonComplete(selectedLesson.Lesson_ID)}
+                        className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
+                      >
+                        {completedLessons.includes(selectedLesson.Lesson_ID)
+                          ? 'Completed ✓'
+                          : 'Finish & Mark Completed'}
+                      </button>
+                    )}
                   </div>
-                )}
+                </article>
               </div>
             )}
           </>

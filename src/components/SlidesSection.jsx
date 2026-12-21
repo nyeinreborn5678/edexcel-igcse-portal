@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { ExternalLink, RotateCw } from "lucide-react";
 
 export const SAMPLE_SLIDES = [
@@ -92,12 +92,31 @@ export default function SlidesSection({
   slides = [],
   compact = false,
 }) {
-  const [activeSlideId, setActiveSlideId] = useState(null);
-  const [reloadKeys, setReloadKeys] = useState({});
-
   const validSlides = Array.isArray(slides)
     ? slides.filter((s) => s && (s.embedUrl || s.externalUrl))
     : [];
+
+  const getInitialSlideKey = () => {
+    const first = validSlides[0];
+    if (!first) return null;
+    return first.id || `${first.title || "slide"}-0`;
+  };
+
+  const [activeSlideId, setActiveSlideId] = useState(() => getInitialSlideKey());
+  const [reloadKeys, setReloadKeys] = useState({});
+
+  useEffect(() => {
+    if (validSlides.length === 0) {
+      setActiveSlideId(null);
+      return;
+    }
+    const stillExists = validSlides.some(
+      (s, i) => (s.id || `${s.title || "slide"}-${i}`) === activeSlideId
+    );
+    if (!stillExists) {
+      setActiveSlideId(getInitialSlideKey());
+    }
+  }, [slides, activeSlideId]);
 
   if (validSlides.length === 0) {
     return null;
@@ -120,22 +139,11 @@ export default function SlidesSection({
       aria-label="Lesson PowerPoint Slides"
       className={
         compact
-          ? "w-full bg-white border border-slate-200 rounded-2xl p-5 shadow-sm"
-          : "w-full max-w-5xl mx-auto px-4 py-8"
+          ? "w-full divide-y divide-slate-200"
+          : "w-full max-w-5xl mx-auto px-4 py-8 divide-y divide-slate-200"
       }
     >
-      {/* Section Header */}
-      <div className="mb-4 border-b border-slate-200 pb-3">
-        <h2 className="text-lg font-bold text-slate-900">
-          Lesson Slides &amp; Presentations
-        </h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Tap &ldquo;Load Slides&rdquo; to open the presentation.
-        </p>
-      </div>
-
-      {/* Slides List (Lazy / On-Demand Mount & Unmount) */}
-      <div className="space-y-3">
+      <div className="divide-y divide-slate-200">
         {validSlides.map((slide, index) => {
           const slideKey = slide.id || `${slide.title || "slide"}-${index}`;
           const isOpen = activeSlideId === slideKey;
@@ -146,35 +154,27 @@ export default function SlidesSection({
           const reloadCount = reloadKeys[slideKey] || 0;
 
           return (
-            <div
-              key={slideKey}
-              className="rounded-xl border border-slate-200 bg-slate-50/60 overflow-hidden"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 bg-white">
+            <div key={slideKey} className="py-3 first:pt-0 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                 <div className="min-w-0">
                   {slide.subject && (
-                    <span className="inline-block text-[11px] font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full mb-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-blue-700">
                       {slide.subject}
-                    </span>
+                    </p>
                   )}
                   <h3 className="text-sm font-bold text-slate-900">
                     {slide.title || `Presentation ${index + 1}`}
                   </h3>
-                  {slide.summary && (
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      {slide.summary}
-                    </p>
-                  )}
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-3 shrink-0 text-xs font-semibold">
                   {resolvedEmbedUrl && (
                     <button
                       type="button"
                       onClick={() => handleToggleSlide(slideKey)}
-                      className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition cursor-pointer"
+                      className="text-slate-900 hover:text-blue-700 underline underline-offset-4 cursor-pointer"
                     >
-                      {isOpen ? "Hide Slides" : "Load Slides"}
+                      {isOpen ? "Hide Preview" : "Show Preview"}
                     </button>
                   )}
 
@@ -183,18 +183,18 @@ export default function SlidesSection({
                       href={resolvedExternalUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 transition"
+                      className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-950"
                     >
-                      {isPdfDirect ? "Open PDF" : "Open Full"}
+                      <span>{isPdfDirect ? "Open PDF" : "Open Full"}</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                   )}
                 </div>
               </div>
 
-              {/* Only mounts iframe while open; unmounts when closed to free memory */}
               {isOpen && resolvedEmbedUrl && (
-                <div className="border-t border-slate-200 bg-slate-100 p-3 space-y-2.5">
-                  <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950">
+                <div className="space-y-2">
+                  <div className="relative w-full aspect-video overflow-hidden bg-slate-950">
                     <iframe
                       key={`${slideKey}-${reloadCount}`}
                       src={resolvedEmbedUrl}
@@ -206,32 +206,27 @@ export default function SlidesSection({
                     />
                   </div>
 
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-1 text-[11px] text-slate-600">
-                    <span>
-                      Trouble viewing in the embedded player? Reload or open directly in a new tab.
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleReloadSlide(slideKey)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-semibold transition cursor-pointer"
-                      >
-                        <RotateCw className="w-3 h-3" />
-                        <span>Reload Embed</span>
-                      </button>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <button
+                      type="button"
+                      onClick={() => handleReloadSlide(slideKey)}
+                      className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-950 font-semibold cursor-pointer"
+                    >
+                      <RotateCw className="w-3 h-3" />
+                      <span>Reload Preview</span>
+                    </button>
 
-                      {resolvedExternalUrl && (
-                        <a
-                          href={resolvedExternalUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-500 font-semibold transition"
-                        >
-                          <span>Open in New Tab</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
-                    </div>
+                    {resolvedExternalUrl && (
+                      <a
+                        href={resolvedExternalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-blue-700 hover:underline font-semibold"
+                      >
+                        <span>Open in New Tab</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                   </div>
                 </div>
               )}
@@ -240,8 +235,7 @@ export default function SlidesSection({
         })}
       </div>
 
-      {/* Instructor Footer */}
-      <footer className="mt-5 pt-3 border-t border-slate-200 text-xs text-slate-700 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+      <footer className="pt-3 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
         <p className="font-semibold">Instructor : Nyein Thu Aye</p>
         <p>
           <a

@@ -99,6 +99,12 @@ function normalizePhaseName(rawPhase = '') {
   return 'LEARN';
 }
 
+function parseBooleanFlag(val) {
+  if (typeof val === 'boolean') return val;
+  const s = String(val ?? '').trim().toLowerCase();
+  return s === 'true' || s === 'yes' || s === '1' || s === 'show';
+}
+
 async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -256,7 +262,7 @@ function formatChemistryText(text = '') {
     .replace(/\b\(NH4\)2SO4\b/g, '(NH₄)₂SO₄')
     .replace(/\bNH4NO3\b/g, 'NH₄NO₃')
 
-    // Organic chemistry (alkanes, alkenes, alcohols, carboxylic acids, esters)
+    // Organic chemistry
     .replace(/\bCH4\b/g, 'CH₄')
     .replace(/\bC2H6\b/g, 'C₂H₆')
     .replace(/\bC3H8\b/g, 'C₃H₈')
@@ -324,7 +330,19 @@ function prepareMathContent(text = '') {
   // Remove stray \left / \right tokens so KaTeX never fails on unpaired delimiters
   out = out.replace(/\\(?:left|right)/g, '');
 
-  // Fix any '^' that was already turned into '∩' in powers/indices (e.g. a ∩ {m+n}, a ∩ (m+n), a ∩ 2, 10 ∩ n)
+  // Normalize common TeX operators inside plain sheet text so KaTeX/renderer stays consistent
+  out = out
+    .replace(/\\times\b/g, ' × ')
+    .replace(/\\div\b/g, ' ÷ ')
+    .replace(/\\pm\b/g, ' ± ')
+    .replace(/\\mp\b/g, ' ∓ ')
+    .replace(/\\neq\b/g, ' ≠ ')
+    .replace(/\\le\b/g, ' ≤ ')
+    .replace(/\\ge\b/g, ' ≥ ')
+    .replace(/\\rightarrow\b|\\to\b/g, ' → ')
+    .replace(/\\cdot\b/g, '·');
+
+  // Fix any '^' that was already turned into '∩' in powers/indices
   out = out.replace(
     /([A-Za-z0-9]+|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
     '$1^$2'
@@ -348,7 +366,7 @@ function prepareMathContent(text = '') {
     .map((seg) => {
       if (!seg) return seg;
 
-      // If already inside $...$, make sure \cap in an index/power isn't mangled
+      // Keep explicit LaTeX segments intact (only fix accidental \cap in powers)
       if (seg.startsWith('$')) {
         return seg.replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1');
       }
@@ -368,26 +386,32 @@ function prepareMathContent(text = '') {
           .replace(/\$/g, '')
           .trim();
 
-      // 1. Nested powers like (a^m)^n, (a^(m))^n, (a^{m+n})^2
+      // Convert \frac{a}{b} outside $...$ into inline KaTeX
+      s = s.replace(
+        /\\frac\{([^{}]+)\}\{([^{}]+)\}/g,
+        (_, num, den) => stashMath(`$\\frac{${num.trim()}}{${den.trim()}}$`)
+      );
+
+      // 1. Nested powers like (a^m)^n
       s = s.replace(
         /\(([A-Za-z0-9]+)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)\)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
         (_, base, innerExp, outerExp) =>
           stashMath(`$(${base.replace(/\$/g, '')}^{${unwrapExp(innerExp)}})^{${unwrapExp(outerExp)}}$`)
       );
 
-      // 2. Parenthesized exponents like a^(m+n), a^(-n), a^(m/n), (ab)^(1/2)
+      // 2. Parenthesized exponents like a^(m+n), (ab)^(1/2)
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*\(([^()]+)\)/g,
         (_, base, exp) => stashMath(`$${base.replace(/\$/g, '')}^{${unwrapExp(exp)}}$`)
       );
 
-      // 3. Braced or unbraced exponents like a^{m+n}, a^{-n}, a^{m/n}, a^2, 10^n
+      // 3. Braced or unbraced exponents like a^{m+n}, a^2, 10^n
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*(\{[^}]+\}|-?[A-Za-z0-9]+)/g,
         (_, base, exp) => stashMath(`$${base.replace(/\$/g, '')}^{${unwrapExp(exp)}}$`)
       );
 
-      // Set notation (only convert '^' to '∩' between uppercase set symbols like A ^ B)
+      // Set notation
       s = s.replace(/\b([a-zA-Z0-9]+)\s+in\s+([A-Z][A-Za-z0-9]*)\b/g, (m, left, right) =>
         /^(is|are|was|were|be|been|being|am)$/i.test(left) ? m : `${left} ∈ ${right}`
       );
@@ -446,6 +470,7 @@ function cleanQuizText(val = '') {
     .replace(/\b60\s+∈\s+the\b/g, '60 in the');
 
   return formatted
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
     .replace(/\\sqrt\[([^\]]+)\]\{([^}]+)\}/g, '$1√($2)')
     .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
     .replace(
@@ -632,22 +657,41 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
     .sort((a, b) => Number(a.Step_Order || a.step_order || 0) - Number(b.Step_Order || b.step_order || 0));
 
   if (matchedSheetSteps.length > 0) {
+    let learnSeenCount = 0;
+
     const steps = matchedSheetSteps.map((row, idx) => {
       const phase = normalizePhaseName(row.Phase || row.phase || 'LEARN');
       const rowImage = resolveRenderableImageUrl(row.Image_URL || row.image_url || '');
+      const explicitShowVideo = parseBooleanFlag(
+        row.Show_Video ?? row.show_video ?? row.Include_Video ?? row.include_video
+      );
+      const isFirstLearn = phase === 'LEARN' && learnSeenCount === 0;
+      if (phase === 'LEARN') learnSeenCount += 1;
+
       return {
         phase,
         badge: phase,
-        heading: String(row.Heading || row.heading || lesson.Lesson_Title || `Step ${idx + 1}`).trim(),
+        heading: prepareMathContent(
+          String(row.Heading || row.heading || lesson.Lesson_Title || `Step ${idx + 1}`).trim()
+        ),
         sublabel:
           phase === 'THINK FIRST'
             ? `${lesson.Unit_Topic || 'Core Topic'} • ~${lesson.Duration_Min || 20} mins`
             : lesson.Unit_Topic || lessonId,
-        highlightLabel: String(row.Highlight_Label || row.highlight_label || '').trim(),
-        highlightText: String(row.Highlight_Text || row.highlight_text || '').trim(),
-        body: String(row.Body_Content || row.body_content || '').trim(),
+        highlightLabel: prepareMathContent(
+          String(row.Highlight_Label || row.highlight_label || '').trim()
+        ),
+        highlightText: prepareMathContent(
+          String(row.Highlight_Text || row.highlight_text || '').trim()
+        ),
+        body: prepareMathContent(
+          String(row.Body_Content || row.body_content || '').trim()
+        ),
         imageUrl: rowImage || (phase === 'LEARN' ? lessonFallbackImage : ''),
-        imageCaption: String(row.Image_Caption || row.image_caption || '').trim()
+        imageCaption: prepareMathContent(
+          String(row.Image_Caption || row.image_caption || '').trim()
+        ),
+        showVideo: phase === 'LEARN' && (isFirstLearn || explicitShowVideo)
       };
     });
 
@@ -659,7 +703,8 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
         sublabel: `${quizzes.length} Question${quizzes.length === 1 ? '' : 's'}`,
         body: 'Answer the practice questions below and check your working before the recap.',
         imageUrl: '',
-        imageCaption: ''
+        imageCaption: '',
+        showVideo: false
       };
       const recapIdx = steps.findIndex((s) => s.phase === 'RECAP');
       if (recapIdx !== -1) {
@@ -675,11 +720,13 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
         badge: 'RECAP',
         heading: 'Examiner Recap & Mastery Check',
         sublabel: lessonId || 'Recap',
-        body:
+        body: prepareMathContent(
           lesson.Examiner_Tip ||
-          'Review key formulas, definitions, and mark-scheme requirements, then mark this lesson as completed.',
+            'Review key formulas, definitions, and mark-scheme requirements, then mark this lesson as completed.'
+        ),
         imageUrl: '',
-        imageCaption: ''
+        imageCaption: '',
+        showVideo: false
       });
     }
 
@@ -699,9 +746,12 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
   steps.push({
     phase: 'THINK FIRST',
     badge: 'THINK FIRST',
-    heading: lesson.Lesson_Title || 'Lesson Overview',
+    heading: prepareMathContent(lesson.Lesson_Title || 'Lesson Overview'),
     sublabel: `${lesson.Unit_Topic || 'Core Topic'} • ~${lesson.Duration_Min || 20} mins`,
-    body: `Before reviewing "${lesson.Lesson_Title || 'this topic'}", focus on the core rules, definitions, and mark-scheme steps required for Pearson Edexcel IGCSE.`
+    body: prepareMathContent(
+      `Before reviewing "${lesson.Lesson_Title || 'this topic'}", focus on the core rules, definitions, and mark-scheme steps required for Pearson Edexcel IGCSE.`
+    ),
+    showVideo: false
   });
 
   rawBlocks.forEach((block, idx) => {
@@ -714,12 +764,15 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
     steps.push({
       phase: 'LEARN',
       badge: 'LEARN',
-      heading: hasLeadTerm ? cleanBlock.slice(0, colonIdx).trim() : `Key Point ${idx + 1}`,
+      heading: prepareMathContent(
+        hasLeadTerm ? cleanBlock.slice(0, colonIdx).trim() : `Key Point ${idx + 1}`
+      ),
       sublabel: lesson.Unit_Topic || lesson.Lesson_ID,
-      highlightLabel: extracted.highlightLabel,
-      highlightText: extracted.highlightText,
-      body: extracted.detailText || rawBody,
-      imageUrl: idx === 0 ? lessonFallbackImage : ''
+      highlightLabel: prepareMathContent(extracted.highlightLabel),
+      highlightText: prepareMathContent(extracted.highlightText),
+      body: prepareMathContent(extracted.detailText || rawBody),
+      imageUrl: idx === 0 ? lessonFallbackImage : '',
+      showVideo: idx === 0
     });
   });
 
@@ -729,7 +782,8 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
       badge: 'QUIZ',
       heading: 'Checkpoint Practice Quiz',
       sublabel: `${quizzes.length} Question${quizzes.length === 1 ? '' : 's'}`,
-      body: 'Answer the practice questions below and check your working before the recap.'
+      body: 'Answer the practice questions below and check your working before the recap.',
+      showVideo: false
     });
   }
 
@@ -738,9 +792,11 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
     badge: 'RECAP',
     heading: 'Examiner Recap & Mastery Check',
     sublabel: lesson.Lesson_ID || 'Recap',
-    body:
+    body: prepareMathContent(
       lesson.Examiner_Tip ||
-      'Review key formulas, definitions, and mark-scheme requirements, then mark this lesson as completed.'
+        'Review key formulas, definitions, and mark-scheme requirements, then mark this lesson as completed.'
+    ),
+    showVideo: false
   });
 
   return steps.map((item, index, arr) => ({
@@ -1491,6 +1547,7 @@ export default function App() {
   const activeStepImageUrl =
     currentGuidedStep?.imageUrl ||
     (currentGuidedStep?.phase === 'LEARN' ? getLessonFallbackImageUrl(selectedLesson) : '');
+  const shouldShowVideoOnStep = Boolean(currentGuidedStep?.showVideo && selectedLesson?.Video_URL);
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 pb-24 flex flex-col">
@@ -1860,7 +1917,7 @@ export default function App() {
                 </div>
 
                 <article className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm divide-y divide-slate-200">
-                  {/* Lesson title & phase navigation */}
+                  {/* Lesson title & phase shading navigation */}
                   <div className="px-5 py-4 space-y-3">
                     <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-500 flex-wrap">
                       <span>
@@ -1870,7 +1927,7 @@ export default function App() {
                     </div>
 
                     <h2 className="text-xl font-bold text-slate-950 leading-snug">
-                      {selectedLesson.Lesson_Title}
+                      <FormattedTutorMessage content={prepareMathContent(selectedLesson.Lesson_Title)} />
                     </h2>
 
                     {currentGuidedStep && (
@@ -1916,7 +1973,7 @@ export default function App() {
                           {currentGuidedStep.badge} · {currentGuidedStep.sublabel}
                         </p>
                         <h3 className="text-lg font-bold text-slate-950">
-                          {currentGuidedStep.heading}
+                          <FormattedTutorMessage content={currentGuidedStep.heading} />
                         </h3>
                         <p className="text-xs font-semibold text-slate-500">
                           Part {currentGuidedStep.partNumber} of {currentGuidedStep.totalParts}
@@ -1929,16 +1986,14 @@ export default function App() {
                             {currentGuidedStep.highlightLabel || 'KEY CONCEPT'}
                           </span>
                           <div className="text-sm font-semibold text-slate-900 leading-relaxed">
-                            <FormattedTutorMessage
-                              content={prepareMathContent(currentGuidedStep.highlightText)}
-                            />
+                            <FormattedTutorMessage content={currentGuidedStep.highlightText} />
                           </div>
                         </div>
                       )}
 
                       {currentGuidedStep.body && (
                         <div className="text-[15px] text-slate-800 leading-loose">
-                          <FormattedTutorMessage content={prepareMathContent(currentGuidedStep.body)} />
+                          <FormattedTutorMessage content={currentGuidedStep.body} />
                         </div>
                       )}
 
@@ -1971,7 +2026,7 @@ export default function App() {
                           </div>
                           {currentGuidedStep.imageCaption && (
                             <figcaption className="text-xs text-slate-500">
-                              {currentGuidedStep.imageCaption}
+                              <FormattedTutorMessage content={currentGuidedStep.imageCaption} />
                             </figcaption>
                           )}
                         </figure>
@@ -1990,7 +2045,7 @@ export default function App() {
                         </a>
                       )}
 
-                      {currentGuidedStep.phase === 'LEARN' && selectedLesson.Video_URL && (
+                      {shouldShowVideoOnStep && (
                         <div className="space-y-2 pt-1">
                           {embedVideoUrl ? (
                             <div className="aspect-video w-full overflow-hidden rounded-lg bg-slate-950">

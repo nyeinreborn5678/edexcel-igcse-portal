@@ -59,6 +59,19 @@ function resolveRenderableImageUrl(rawUrl = '') {
   return clean;
 }
 
+function getLessonFallbackImageUrl(lesson = {}) {
+  const raw =
+    lesson?.Image_URL ||
+    lesson?.image_url ||
+    lesson?.Diagram_URL ||
+    lesson?.diagram_url ||
+    lesson?.Lesson_Image_URL ||
+    lesson?.Thumbnail_URL ||
+    lesson?.thumbnail_url ||
+    '';
+  return resolveRenderableImageUrl(raw);
+}
+
 function toEmbedVideoUrl(rawUrl = '') {
   const url = String(rawUrl || '').trim();
   if (!url) return '';
@@ -613,6 +626,7 @@ function extractLearnHighlight(bodyText = '') {
 
 function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
   const lessonId = String(lesson.Lesson_ID || '').trim();
+  const lessonFallbackImage = getLessonFallbackImageUrl(lesson);
   const matchedSheetSteps = (Array.isArray(customLessonSteps) ? customLessonSteps : [])
     .filter((row) => String(row?.Lesson_ID || row?.lesson_id || '').trim() === lessonId)
     .sort((a, b) => Number(a.Step_Order || a.step_order || 0) - Number(b.Step_Order || b.step_order || 0));
@@ -620,6 +634,7 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
   if (matchedSheetSteps.length > 0) {
     const steps = matchedSheetSteps.map((row, idx) => {
       const phase = normalizePhaseName(row.Phase || row.phase || 'LEARN');
+      const rowImage = resolveRenderableImageUrl(row.Image_URL || row.image_url || '');
       return {
         phase,
         badge: phase,
@@ -631,7 +646,7 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
         highlightLabel: String(row.Highlight_Label || row.highlight_label || '').trim(),
         highlightText: String(row.Highlight_Text || row.highlight_text || '').trim(),
         body: String(row.Body_Content || row.body_content || '').trim(),
-        imageUrl: resolveRenderableImageUrl(row.Image_URL || row.image_url || ''),
+        imageUrl: rowImage || (phase === 'LEARN' ? lessonFallbackImage : ''),
         imageCaption: String(row.Image_Caption || row.image_caption || '').trim()
       };
     });
@@ -703,7 +718,8 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
       sublabel: lesson.Unit_Topic || lesson.Lesson_ID,
       highlightLabel: extracted.highlightLabel,
       highlightText: extracted.highlightText,
-      body: extracted.detailText || rawBody
+      body: extracted.detailText || rawBody,
+      imageUrl: idx === 0 ? lessonFallbackImage : ''
     });
   });
 
@@ -1472,6 +1488,9 @@ export default function App() {
   }
 
   const embedVideoUrl = toEmbedVideoUrl(selectedLesson?.Video_URL);
+  const activeStepImageUrl =
+    currentGuidedStep?.imageUrl ||
+    (currentGuidedStep?.phase === 'LEARN' ? getLessonFallbackImageUrl(selectedLesson) : '');
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 pb-24 flex flex-col">
@@ -1855,48 +1874,35 @@ export default function App() {
                     </h2>
 
                     {currentGuidedStep && (
-                      <div className="space-y-2 pt-1">
-                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold tracking-wider">
-                          <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
-                            {['THINK FIRST', 'LEARN', 'QUIZ', 'RECAP'].map((phaseName) => {
-                              const isCurrentPhase = currentGuidedStep.phase === phaseName;
-                              const targetIdx = guidedSteps.findIndex((s) => s.phase === phaseName);
-                              const isAvailable = targetIdx !== -1;
+                      <div className="pt-1">
+                        <div className="flex items-center gap-2 text-[11px] font-bold tracking-wider flex-wrap">
+                          {['THINK FIRST', 'LEARN', 'QUIZ', 'RECAP'].map((phaseName) => {
+                            const isCurrentPhase = currentGuidedStep.phase === phaseName;
+                            const targetIdx = guidedSteps.findIndex((s) => s.phase === phaseName);
+                            const isAvailable = targetIdx !== -1;
 
-                              return (
-                                <button
-                                  key={phaseName}
-                                  type="button"
-                                  disabled={!isAvailable}
-                                  onClick={() => {
-                                    if (isAvailable) {
-                                      setGuidedStepIndex(targetIdx);
-                                    }
-                                  }}
-                                  className={`pb-1 border-b-2 whitespace-nowrap transition ${
-                                    isCurrentPhase
-                                      ? 'border-blue-600 text-blue-700'
-                                      : isAvailable
-                                      ? 'border-transparent text-slate-600 hover:text-slate-950 cursor-pointer'
-                                      : 'border-transparent text-slate-300 cursor-not-allowed'
-                                  }`}
-                                >
-                                  {phaseName}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-blue-600 transition-all duration-300"
-                            style={{
-                              width: `${Math.round(
-                                (currentGuidedStep.partNumber / currentGuidedStep.totalParts) * 100
-                              )}%`
-                            }}
-                          />
+                            return (
+                              <button
+                                key={phaseName}
+                                type="button"
+                                disabled={!isAvailable}
+                                onClick={() => {
+                                  if (isAvailable) {
+                                    setGuidedStepIndex(targetIdx);
+                                  }
+                                }}
+                                className={`px-3 py-1.5 rounded-full whitespace-nowrap transition ${
+                                  isCurrentPhase
+                                    ? 'bg-blue-100 text-blue-800 shadow-xs'
+                                    : isAvailable
+                                    ? 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-950 cursor-pointer'
+                                    : 'bg-slate-50 text-slate-300 cursor-not-allowed'
+                                }`}
+                              >
+                                {phaseName}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -1936,25 +1942,25 @@ export default function App() {
                         </div>
                       )}
 
-                      {currentGuidedStep.imageUrl && !failedImageUrls[currentGuidedStep.imageUrl] && (
+                      {activeStepImageUrl && !failedImageUrls[activeStepImageUrl] && (
                         <figure className="space-y-2 pt-1">
                           <div
                             onClick={() =>
                               setZoomedImage({
-                                url: currentGuidedStep.imageUrl,
+                                url: activeStepImageUrl,
                                 caption: currentGuidedStep.imageCaption || currentGuidedStep.heading
                               })
                             }
                             className="relative group cursor-zoom-in overflow-hidden rounded-lg bg-slate-50 flex items-center justify-center"
                           >
                             <img
-                              src={currentGuidedStep.imageUrl}
+                              src={activeStepImageUrl}
                               alt={currentGuidedStep.imageCaption || currentGuidedStep.heading}
                               loading="lazy"
                               onError={() =>
                                 setFailedImageUrls((prev) => ({
                                   ...prev,
-                                  [currentGuidedStep.imageUrl]: true
+                                  [activeStepImageUrl]: true
                                 }))
                               }
                               className="w-full max-h-96 object-contain mx-auto transition-transform duration-200 group-hover:scale-[1.01]"
@@ -1971,9 +1977,9 @@ export default function App() {
                         </figure>
                       )}
 
-                      {currentGuidedStep.imageUrl && failedImageUrls[currentGuidedStep.imageUrl] && (
+                      {activeStepImageUrl && failedImageUrls[activeStepImageUrl] && (
                         <a
-                          href={currentGuidedStep.imageUrl}
+                          href={activeStepImageUrl}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-2 text-xs font-semibold text-blue-700 hover:underline"

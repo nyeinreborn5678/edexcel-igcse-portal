@@ -4,7 +4,7 @@ import {
   PlayCircle, ExternalLink, Search, ChevronLeft, Award, ShieldCheck,
   Send, Loader2, HelpCircle, Calculator, Zap, FlaskConical, Dna,
   Monitor, Briefcase, GraduationCap, Lightbulb, AlertCircle, Plus,
-  UserPlus, BookPlus, X, Bell, Megaphone
+  UserPlus, BookPlus, X, Bell, Megaphone, ZoomIn, Image as ImageIcon
 } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 import FormattedTutorMessage from './components/FormattedTutorMessage';
@@ -27,6 +27,84 @@ const SUBJECT_ICONS = {
   Briefcase: Briefcase
 };
 
+function getOrCreateDeviceId() {
+  try {
+    let existing = localStorage.getItem('edexcel_device_id');
+    if (existing) return existing;
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `DEV-${crypto.randomUUID()}`
+        : `DEV-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem('edexcel_device_id', generated);
+    return generated;
+  } catch {
+    return `DEV-${Date.now().toString(36)}`;
+  }
+}
+
+function resolveRenderableImageUrl(rawUrl = '') {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+
+  const filePathMatch = clean.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (filePathMatch?.[1]) {
+    return `https://lh3.googleusercontent.com/d/${filePathMatch[1]}=w1600`;
+  }
+
+  const queryIdMatch = clean.match(/drive\.google\.com\/(?:open|uc|thumbnail)\?[^#]*\bid=([a-zA-Z0-9_-]+)/i);
+  if (queryIdMatch?.[1]) {
+    return `https://lh3.googleusercontent.com/d/${queryIdMatch[1]}=w1600`;
+  }
+
+  return clean;
+}
+
+function getLessonFallbackImageUrl(lesson = {}) {
+  const raw =
+    lesson?.Image_URL ||
+    lesson?.image_url ||
+    lesson?.Diagram_URL ||
+    lesson?.diagram_url ||
+    lesson?.Lesson_Image_URL ||
+    lesson?.Thumbnail_URL ||
+    lesson?.thumbnail_url ||
+    '';
+  return resolveRenderableImageUrl(raw);
+}
+
+function toEmbedVideoUrl(rawUrl = '') {
+  const url = String(rawUrl || '').trim();
+  if (!url) return '';
+
+  const ytMatch = url.match(
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i
+  );
+  if (ytMatch?.[1]) {
+    return `https://www.youtube.com/embed/${ytMatch[1]}`;
+  }
+
+  const driveMatch = url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (driveMatch?.[1]) {
+    return `https://drive.google.com/file/d/${driveMatch[1]}/preview`;
+  }
+
+  return '';
+}
+
+function normalizePhaseName(rawPhase = '') {
+  const upper = String(rawPhase || '').trim().toUpperCase();
+  if (upper.includes('THINK')) return 'THINK FIRST';
+  if (upper.includes('QUIZ')) return 'QUIZ';
+  if (upper.includes('RECAP') || upper.includes('TIP') || upper.includes('SUMMARY')) return 'RECAP';
+  return 'LEARN';
+}
+
+function parseBooleanFlag(val) {
+  if (typeof val === 'boolean') return val;
+  const s = String(val ?? '').trim().toLowerCase();
+  return s === 'true' || s === 'yes' || s === '1' || s === 'show';
+}
+
 async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -46,11 +124,16 @@ async function requestBackend(params, targetUrl = DEFAULT_SCRIPT_URL) {
     throw new Error('Backend Web App URL is missing.');
   }
 
+  const deviceId = getOrCreateDeviceId();
+  const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+
   try {
     const proxyRes = await fetchWithTimeout(PROXY_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        deviceId,
+        userAgent,
         ...params,
         webAppUrl: cleanUrl
       })
@@ -106,8 +189,10 @@ function restoreSheetFractionDates(val = '') {
 
 function formatSummaryNotes(text = '') {
   return String(text)
+    .replace(/\\n/g, '\n')
     .replace(/\r\n/g, '\n')
     .replace(/(\S)\s+(\d+\.\s+)/g, '$1\n\n$2')
+    .replace(/(\S)\s+•\s+/g, '$1\n\n• ')
     .replace(/(^|\n\n)\d+\.\s+/g, '$1• ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -177,7 +262,7 @@ function formatChemistryText(text = '') {
     .replace(/\b\(NH4\)2SO4\b/g, '(NH₄)₂SO₄')
     .replace(/\bNH4NO3\b/g, 'NH₄NO₃')
 
-    // Organic chemistry (alkanes, alkenes, alcohols, carboxylic acids, esters)
+    // Organic chemistry
     .replace(/\bCH4\b/g, 'CH₄')
     .replace(/\bC2H6\b/g, 'C₂H₆')
     .replace(/\bC3H8\b/g, 'C₃H₈')
@@ -245,7 +330,19 @@ function prepareMathContent(text = '') {
   // Remove stray \left / \right tokens so KaTeX never fails on unpaired delimiters
   out = out.replace(/\\(?:left|right)/g, '');
 
-  // Fix any '^' that was already turned into '∩' in powers/indices (e.g. a ∩ {m+n}, a ∩ (m+n), a ∩ 2, 10 ∩ n)
+  // Normalize common TeX operators inside plain sheet text so KaTeX/renderer stays consistent
+  out = out
+    .replace(/\\times\b/g, ' × ')
+    .replace(/\\div\b/g, ' ÷ ')
+    .replace(/\\pm\b/g, ' ± ')
+    .replace(/\\mp\b/g, ' ∓ ')
+    .replace(/\\neq\b/g, ' ≠ ')
+    .replace(/\\le\b/g, ' ≤ ')
+    .replace(/\\ge\b/g, ' ≥ ')
+    .replace(/\\rightarrow\b|\\to\b/g, ' → ')
+    .replace(/\\cdot\b/g, '·');
+
+  // Fix any '^' that was already turned into '∩' in powers/indices
   out = out.replace(
     /([A-Za-z0-9]+|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
     '$1^$2'
@@ -269,14 +366,13 @@ function prepareMathContent(text = '') {
     .map((seg) => {
       if (!seg) return seg;
 
-      // If already inside $...$, make sure \cap in an index/power isn't mangled
+      // Keep explicit LaTeX segments intact (only fix accidental \cap in powers)
       if (seg.startsWith('$')) {
         return seg.replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1');
       }
 
       let s = seg;
 
-      // Protect any newly created $...$ spans with placeholders so subsequent regexes never double-wrap or leave '$' inside math
       const mathTokens = [];
       const stashMath = (latex) => {
         const idx = mathTokens.length;
@@ -290,26 +386,32 @@ function prepareMathContent(text = '') {
           .replace(/\$/g, '')
           .trim();
 
-      // 1. Nested powers like (a^m)^n, (a^(m))^n, (a^{m+n})^2
+      // Convert \frac{a}{b} outside $...$ into inline KaTeX
+      s = s.replace(
+        /\\frac\{([^{}]+)\}\{([^{}]+)\}/g,
+        (_, num, den) => stashMath(`$\\frac{${num.trim()}}{${den.trim()}}$`)
+      );
+
+      // 1. Nested powers like (a^m)^n
       s = s.replace(
         /\(([A-Za-z0-9]+)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)\)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
         (_, base, innerExp, outerExp) =>
           stashMath(`$(${base.replace(/\$/g, '')}^{${unwrapExp(innerExp)}})^{${unwrapExp(outerExp)}}$`)
       );
 
-      // 2. Parenthesized exponents like a^(m+n), a^(-n), a^(m/n), (ab)^(1/2)
+      // 2. Parenthesized exponents like a^(m+n), (ab)^(1/2)
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*\(([^()]+)\)/g,
         (_, base, exp) => stashMath(`$${base.replace(/\$/g, '')}^{${unwrapExp(exp)}}$`)
       );
 
-      // 3. Braced or unbraced exponents like a^{m+n}, a^{-n}, a^{m/n}, a^2, 10^n
+      // 3. Braced or unbraced exponents like a^{m+n}, a^2, 10^n
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*(\{[^}]+\}|-?[A-Za-z0-9]+)/g,
         (_, base, exp) => stashMath(`$${base.replace(/\$/g, '')}^{${unwrapExp(exp)}}$`)
       );
 
-      // Set notation (only convert '^' to '∩' between uppercase set symbols like A ^ B)
+      // Set notation
       s = s.replace(/\b([a-zA-Z0-9]+)\s+in\s+([A-Z][A-Za-z0-9]*)\b/g, (m, left, right) =>
         /^(is|are|was|were|be|been|being|am)$/i.test(left) ? m : `${left} ∈ ${right}`
       );
@@ -350,7 +452,6 @@ function prepareMathContent(text = '') {
       s = s.replace(/\bmu\b/g, () => stashMath('$\\mu$'));
       s = s.replace(/\bohm\b/gi, () => stashMath('$\\Omega$'));
 
-      // Restore math tokens
       s = s.replace(/@@MATH(\d+)@@/g, (_, idx) => mathTokens[Number(idx)] || '');
 
       s = s.replace(/\$\s*\$/g, ' ');
@@ -369,6 +470,7 @@ function cleanQuizText(val = '') {
     .replace(/\b60\s+∈\s+the\b/g, '60 in the');
 
   return formatted
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
     .replace(/\\sqrt\[([^\]]+)\]\{([^}]+)\}/g, '$1√($2)')
     .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
     .replace(
@@ -383,32 +485,6 @@ function cleanQuizText(val = '') {
     .replace(/\$/g, '');
 }
 
-/*
-function prepareMathContent(text = '') {
-  let out = formatSummaryNotes(text);
-  if (!out) return '';
-
-  const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
-  return segments
-    .map((seg) => {
-      if (!seg || seg.startsWith('$')) return seg;
-      let s = seg;
-      s = s.replace(/\bDelta\s*([A-Za-z]+)/g, '$\\Delta $1$');
-      s = s.replace(/Δ/g, '$\\Delta$');
-      s = s.replace(/\btheta\b/g, '$\\theta$');
-      s = s.replace(/\blambda\b/g, '$\\lambda$');
-      s = s.replace(/\bmu\b/g, '$\\mu$');
-      s = s.replace(/\bohm\b/gi, '$\\Omega$');
-      s = s.replace(/\b([A-Za-z0-9]+)\^(\{[^}]+\}|-?\d+)/g, (_, base, exp) => {
-        const cleanExp = exp.startsWith('{') ? exp : `{${exp}}`;
-        return `$${base}^${cleanExp}$`;
-      });
-      s = s.replace(/\$\s*\$/g, ' ');
-      return s;
-    })
-    .join('');
-}
-*/
 function normalizeTutorBannerPhrases(text = '', alreadyGreeted = false) {
   let out = String(text || '').trim();
   if (!out) return '';
@@ -534,6 +610,202 @@ function parseWorksheetItems(rawValue = '') {
   });
 }
 
+function extractLearnHighlight(bodyText = '') {
+  const text = String(bodyText || '').trim();
+  if (!text) return { highlightLabel: '', highlightText: '', detailText: '' };
+
+  const clauses = text
+    .split(/(?<=[.;])\s+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const formulaClauses = clauses.filter((c) =>
+    /(=|×|→|\^|\$|√|≤|≥|≠|±|CO₂|H₂O|Δ)/.test(c)
+  );
+
+  if (formulaClauses.length > 0) {
+    const picked = formulaClauses.slice(0, 2);
+    const pickedSet = new Set(picked);
+    const rest = clauses.filter((c) => !pickedSet.has(c)).join(' ').trim();
+    return {
+      highlightLabel: 'KEY FORMULA',
+      highlightText: picked.join(' • '),
+      detailText: rest
+    };
+  }
+
+  if (clauses.length >= 2 && clauses[0].length <= 145) {
+    return {
+      highlightLabel: 'KEY DEFINITION',
+      highlightText: clauses[0],
+      detailText: clauses.slice(1).join(' ').trim()
+    };
+  }
+
+  return {
+    highlightLabel: '',
+    highlightText: '',
+    detailText: text
+  };
+}
+
+function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
+  const lessonId = String(lesson.Lesson_ID || '').trim();
+  const lessonFallbackImage = getLessonFallbackImageUrl(lesson);
+  const matchedSheetSteps = (Array.isArray(customLessonSteps) ? customLessonSteps : [])
+    .filter((row) => String(row?.Lesson_ID || row?.lesson_id || '').trim() === lessonId)
+    .sort((a, b) => Number(a.Step_Order || a.step_order || 0) - Number(b.Step_Order || b.step_order || 0));
+
+  if (matchedSheetSteps.length > 0) {
+    let learnSeenCount = 0;
+
+    const steps = matchedSheetSteps.map((row, idx) => {
+      const phase = normalizePhaseName(row.Phase || row.phase || 'LEARN');
+      const rowImage = resolveRenderableImageUrl(row.Image_URL || row.image_url || '');
+      const explicitShowVideo = parseBooleanFlag(
+        row.Show_Video ?? row.show_video ?? row.Include_Video ?? row.include_video
+      );
+      const isFirstLearn = phase === 'LEARN' && learnSeenCount === 0;
+      if (phase === 'LEARN') learnSeenCount += 1;
+
+      return {
+        phase,
+        badge: phase,
+        heading: prepareMathContent(
+          String(row.Heading || row.heading || lesson.Lesson_Title || `Step ${idx + 1}`).trim()
+        ),
+        sublabel:
+          phase === 'THINK FIRST'
+            ? `${lesson.Unit_Topic || 'Core Topic'} • ~${lesson.Duration_Min || 20} mins`
+            : lesson.Unit_Topic || lessonId,
+        highlightLabel: prepareMathContent(
+          String(row.Highlight_Label || row.highlight_label || '').trim()
+        ),
+        highlightText: prepareMathContent(
+          String(row.Highlight_Text || row.highlight_text || '').trim()
+        ),
+        body: prepareMathContent(
+          String(row.Body_Content || row.body_content || '').trim()
+        ),
+        imageUrl: rowImage || (phase === 'LEARN' ? lessonFallbackImage : ''),
+        imageCaption: prepareMathContent(
+          String(row.Image_Caption || row.image_caption || '').trim()
+        ),
+        showVideo: phase === 'LEARN' && (isFirstLearn || explicitShowVideo)
+      };
+    });
+
+    if (!steps.some((s) => s.phase === 'QUIZ') && Array.isArray(quizzes) && quizzes.length > 0) {
+      const quizStep = {
+        phase: 'QUIZ',
+        badge: 'QUIZ',
+        heading: 'Checkpoint Practice Quiz',
+        sublabel: `${quizzes.length} Question${quizzes.length === 1 ? '' : 's'}`,
+        body: 'Answer the practice questions below and check your working before the recap.',
+        imageUrl: '',
+        imageCaption: '',
+        showVideo: false
+      };
+      const recapIdx = steps.findIndex((s) => s.phase === 'RECAP');
+      if (recapIdx !== -1) {
+        steps.splice(recapIdx, 0, quizStep);
+      } else {
+        steps.push(quizStep);
+      }
+    }
+
+    if (!steps.some((s) => s.phase === 'RECAP')) {
+      steps.push({
+        phase: 'RECAP',
+        badge: 'RECAP',
+        heading: 'Examiner Recap & Mastery Check',
+        sublabel: lessonId || 'Recap',
+        body: prepareMathContent(
+          lesson.Examiner_Tip ||
+            'Review key formulas, definitions, and mark-scheme requirements, then mark this lesson as completed.'
+        ),
+        imageUrl: '',
+        imageCaption: '',
+        showVideo: false
+      });
+    }
+
+    return steps.map((item, index, arr) => ({
+      ...item,
+      partNumber: index + 1,
+      totalParts: arr.length
+    }));
+  }
+
+  const steps = [];
+  const rawBlocks = String(lesson.Summary_Notes || '')
+    .split(/\r?\n\s*\n|(?=(\S)\s+(?:\d+\.|•)\s+)/)
+    .map((b) => String(b || '').trim())
+    .filter((b) => b && !/^[•\d.]+$/.test(b));
+
+  steps.push({
+    phase: 'THINK FIRST',
+    badge: 'THINK FIRST',
+    heading: prepareMathContent(lesson.Lesson_Title || 'Lesson Overview'),
+    sublabel: `${lesson.Unit_Topic || 'Core Topic'} • ~${lesson.Duration_Min || 20} mins`,
+    body: prepareMathContent(
+      `Before reviewing "${lesson.Lesson_Title || 'this topic'}", focus on the core rules, definitions, and mark-scheme steps required for Pearson Edexcel IGCSE.`
+    ),
+    showVideo: false
+  });
+
+  rawBlocks.forEach((block, idx) => {
+    const cleanBlock = block.replace(/^[•\d.]+\s*/, '').trim();
+    const colonIdx = cleanBlock.indexOf(':');
+    const hasLeadTerm = colonIdx > 0 && colonIdx < 48;
+    const rawBody = hasLeadTerm ? cleanBlock.slice(colonIdx + 1).trim() : cleanBlock;
+    const extracted = extractLearnHighlight(rawBody);
+
+    steps.push({
+      phase: 'LEARN',
+      badge: 'LEARN',
+      heading: prepareMathContent(
+        hasLeadTerm ? cleanBlock.slice(0, colonIdx).trim() : `Key Point ${idx + 1}`
+      ),
+      sublabel: lesson.Unit_Topic || lesson.Lesson_ID,
+      highlightLabel: prepareMathContent(extracted.highlightLabel),
+      highlightText: prepareMathContent(extracted.highlightText),
+      body: prepareMathContent(extracted.detailText || rawBody),
+      imageUrl: idx === 0 ? lessonFallbackImage : '',
+      showVideo: idx === 0
+    });
+  });
+
+  if (Array.isArray(quizzes) && quizzes.length > 0) {
+    steps.push({
+      phase: 'QUIZ',
+      badge: 'QUIZ',
+      heading: 'Checkpoint Practice Quiz',
+      sublabel: `${quizzes.length} Question${quizzes.length === 1 ? '' : 's'}`,
+      body: 'Answer the practice questions below and check your working before the recap.',
+      showVideo: false
+    });
+  }
+
+  steps.push({
+    phase: 'RECAP',
+    badge: 'RECAP',
+    heading: 'Examiner Recap & Mastery Check',
+    sublabel: lesson.Lesson_ID || 'Recap',
+    body: prepareMathContent(
+      lesson.Examiner_Tip ||
+        'Review key formulas, definitions, and mark-scheme requirements, then mark this lesson as completed.'
+    ),
+    showVideo: false
+  });
+
+  return steps.map((item, index, arr) => ({
+    ...item,
+    partNumber: index + 1,
+    totalParts: arr.length
+  }));
+}
+
 export default function App() {
   const [scriptUrl, setScriptUrl] = useState(
     () => localStorage.getItem('edexcel_script_url') || DEFAULT_SCRIPT_URL
@@ -569,6 +841,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('home');
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [selectedLesson, setSelectedLesson] = useState(null);
+  const [guidedStepIndex, setGuidedStepIndex] = useState(0);
+  const [zoomedImage, setZoomedImage] = useState(null);
+  const [failedImageUrls, setFailedImageUrls] = useState({});
   const [paperSubjectCode, setPaperSubjectCode] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -786,6 +1061,7 @@ export default function App() {
     setPortalData(null);
     setSelectedSubject(null);
     setSelectedLesson(null);
+    setGuidedStepIndex(0);
     setPaperSubjectCode('');
     setShowAnnouncementsPanel(false);
     setActiveTab('home');
@@ -1045,6 +1321,22 @@ export default function App() {
     );
   }, [portalData, selectedLesson]);
 
+  const guidedSteps = useMemo(() => {
+    if (!selectedLesson) return [];
+    const sheetSteps =
+      portalData?.lessonSteps ||
+      portalData?.lesson_steps ||
+      portalData?.steps ||
+      [];
+    return buildGuidedSteps(selectedLesson, lessonQuizzes, sheetSteps);
+  }, [portalData, selectedLesson, lessonQuizzes]);
+
+  const currentGuidedStep = useMemo(() => {
+    if (!guidedSteps.length) return null;
+    const safeIdx = Math.min(Math.max(guidedStepIndex, 0), guidedSteps.length - 1);
+    return guidedSteps[safeIdx];
+  }, [guidedSteps, guidedStepIndex]);
+
   const lessonSlides = useMemo(() => {
     const allSlides = Array.isArray(portalData?.slides) ? portalData.slides : [];
     if (!selectedLesson) return [];
@@ -1177,7 +1469,7 @@ export default function App() {
                 <p className="text-xs text-amber-400 font-medium">
                   Instructor: Nyein Thu Aye
                 </p>
-				<p className="text-xs text-amber-400 font-medium">
+                <p className="text-xs text-amber-400 font-medium">
                   success4myedu@gmail.com
                 </p>
               </div>
@@ -1186,7 +1478,7 @@ export default function App() {
             <div className="bg-slate-800/60 border border-slate-700/70 rounded-2xl p-3.5 mb-6 flex items-start gap-2.5">
               <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
               <p className="text-xs text-slate-300 leading-relaxed">
-                Authorized Student Access Only. Enter your registered Student ID and Access PIN provided by your instructor.
+                Authorized Student Access Only. Enter your registered Student ID and Access PIN provided by your instructor. Account sharing is monitored and restricted by device limit.
               </p>
             </div>
 
@@ -1250,6 +1542,12 @@ export default function App() {
       </div>
     );
   }
+
+  const embedVideoUrl = toEmbedVideoUrl(selectedLesson?.Video_URL);
+  const activeStepImageUrl =
+    currentGuidedStep?.imageUrl ||
+    (currentGuidedStep?.phase === 'LEARN' ? getLessonFallbackImageUrl(selectedLesson) : '');
+  const shouldShowVideoOnStep = Boolean(currentGuidedStep?.showVideo && selectedLesson?.Video_URL);
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 pb-24 flex flex-col">
@@ -1543,6 +1841,7 @@ export default function App() {
                           key={lesson.Lesson_ID}
                           onClick={() => {
                             setSelectedLesson(lesson);
+                            setGuidedStepIndex(0);
                             setQuizAnswers({});
                             setQuizSubmitted(false);
                           }}
@@ -1576,16 +1875,16 @@ export default function App() {
             )}
 
             {selectedSubject && selectedLesson && (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <button
                     onClick={() => setSelectedLesson(null)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 px-3 py-2 rounded-xl"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-slate-950 bg-white border border-slate-200 px-3 py-2 rounded-xl"
                   >
                     <ChevronLeft className="w-4 h-4" /> Lessons
                   </button>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     {isAdmin && (
                       <button
                         type="button"
@@ -1617,177 +1916,310 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-md">
-                      {selectedLesson.Subject_ID} • {selectedLesson.Lesson_ID}
-                    </span>
-                    <span className="text-slate-500">{selectedLesson.Unit_Topic}</span>
+                <article className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm divide-y divide-slate-200">
+                  {/* Lesson title & phase shading navigation */}
+                  <div className="px-5 py-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-500 flex-wrap">
+                      <span>
+                        {selectedLesson.Subject_ID} · {selectedLesson.Lesson_ID} · {selectedLesson.Unit_Topic}
+                      </span>
+                      <span>{selectedLesson.Duration_Min} mins · Nyein Thu Aye</span>
+                    </div>
+
+                    <h2 className="text-xl font-bold text-slate-950 leading-snug">
+                      <FormattedTutorMessage content={prepareMathContent(selectedLesson.Lesson_Title)} />
+                    </h2>
+
+                    {currentGuidedStep && (
+                      <div className="pt-1">
+                        <div className="flex items-center gap-2 text-[11px] font-bold tracking-wider flex-wrap">
+                          {['THINK FIRST', 'LEARN', 'QUIZ', 'RECAP'].map((phaseName) => {
+                            const isCurrentPhase = currentGuidedStep.phase === phaseName;
+                            const targetIdx = guidedSteps.findIndex((s) => s.phase === phaseName);
+                            const isAvailable = targetIdx !== -1;
+
+                            return (
+                              <button
+                                key={phaseName}
+                                type="button"
+                                disabled={!isAvailable}
+                                onClick={() => {
+                                  if (isAvailable) {
+                                    setGuidedStepIndex(targetIdx);
+                                  }
+                                }}
+                                className={`px-3 py-1.5 rounded-full whitespace-nowrap transition ${
+                                  isCurrentPhase
+                                    ? 'bg-blue-100 text-blue-800 shadow-xs'
+                                    : isAvailable
+                                    ? 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-950 cursor-pointer'
+                                    : 'bg-slate-50 text-slate-300 cursor-not-allowed'
+                                }`}
+                              >
+                                {phaseName}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <h2 className="text-xl font-bold text-slate-900 mt-2">
-                    {selectedLesson.Lesson_Title}
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-2">
-                    Duration: {selectedLesson.Duration_Min} mins • Instructor: Nyein Thu Aye
-                  </p>
-                </div>
 
-                {selectedLesson.Video_URL && (
-                  <a
-                    href={selectedLesson.Video_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="w-full py-3.5 px-4 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm flex items-center justify-between shadow-sm transition"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <PlayCircle className="w-5 h-5" /> Watch Video Lesson
-                    </span>
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
-                )}
+                  {/* Continuous editorial step content */}
+                  {currentGuidedStep && (
+                    <div className="px-5 py-6 space-y-5">
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
+                          {currentGuidedStep.badge} · {currentGuidedStep.sublabel}
+                        </p>
+                        <h3 className="text-lg font-bold text-slate-950">
+                          <FormattedTutorMessage content={currentGuidedStep.heading} />
+                        </h3>
+                        <p className="text-xs font-semibold text-slate-500">
+                          Part {currentGuidedStep.partNumber} of {currentGuidedStep.totalParts}
+                        </p>
+                      </div>
 
-                {(worksheetItems.length > 0 || selectedLesson.Mark_Scheme_URL) && (
-                  <div className="space-y-3">
-                    {worksheetItems.length > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {worksheetItems.map((ws, idx) => (
+                      {currentGuidedStep.highlightText && (
+                        <div className="border-l-2 border-blue-600 pl-4 py-0.5 space-y-1">
+                          <span className="block text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
+                            {currentGuidedStep.highlightLabel || 'KEY CONCEPT'}
+                          </span>
+                          <div className="text-sm font-semibold text-slate-900 leading-relaxed">
+                            <FormattedTutorMessage content={currentGuidedStep.highlightText} />
+                          </div>
+                        </div>
+                      )}
+
+                      {currentGuidedStep.body && (
+                        <div className="text-[15px] text-slate-800 leading-loose">
+                          <FormattedTutorMessage content={currentGuidedStep.body} />
+                        </div>
+                      )}
+
+                      {activeStepImageUrl && !failedImageUrls[activeStepImageUrl] && (
+                        <figure className="space-y-2 pt-1">
+                          <div
+                            onClick={() =>
+                              setZoomedImage({
+                                url: activeStepImageUrl,
+                                caption: currentGuidedStep.imageCaption || currentGuidedStep.heading
+                              })
+                            }
+                            className="relative group cursor-zoom-in overflow-hidden rounded-lg bg-slate-50 flex items-center justify-center"
+                          >
+                            <img
+                              src={activeStepImageUrl}
+                              alt={currentGuidedStep.imageCaption || currentGuidedStep.heading}
+                              loading="lazy"
+                              onError={() =>
+                                setFailedImageUrls((prev) => ({
+                                  ...prev,
+                                  [activeStepImageUrl]: true
+                                }))
+                              }
+                              className="w-full max-h-96 object-contain mx-auto transition-transform duration-200 group-hover:scale-[1.01]"
+                            />
+                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900/75 text-white text-[10px] font-semibold">
+                              <ZoomIn className="w-3 h-3" /> Tap to zoom
+                            </span>
+                          </div>
+                          {currentGuidedStep.imageCaption && (
+                            <figcaption className="text-xs text-slate-500">
+                              <FormattedTutorMessage content={currentGuidedStep.imageCaption} />
+                            </figcaption>
+                          )}
+                        </figure>
+                      )}
+
+                      {activeStepImageUrl && failedImageUrls[activeStepImageUrl] && (
+                        <a
+                          href={activeStepImageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-2 text-xs font-semibold text-blue-700 hover:underline"
+                        >
+                          <ImageIcon className="w-4 h-4" />
+                          <span>Open Diagram in New Tab</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+
+                      {shouldShowVideoOnStep && (
+                        <div className="space-y-2 pt-1">
+                          {embedVideoUrl ? (
+                            <div className="aspect-video w-full overflow-hidden rounded-lg bg-slate-950">
+                              <iframe
+                                src={embedVideoUrl}
+                                title={selectedLesson.Lesson_Title}
+                                className="w-full h-full"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                              />
+                            </div>
+                          ) : null}
                           <a
-                            key={`${ws.url}-${idx}`}
-                            href={ws.url}
+                            href={selectedLesson.Video_URL}
                             target="_blank"
                             rel="noreferrer"
-                            className="bg-white border border-slate-200 hover:border-blue-400 rounded-2xl p-3.5 text-xs font-semibold text-slate-800 flex items-center justify-between gap-2 shadow-sm transition"
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline"
                           >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                              <span className="truncate">{ws.label}</span>
-                            </span>
-                            <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <PlayCircle className="w-4 h-4" />
+                            <span>Open Video Lesson in New Tab</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
                           </a>
-                        ))}
-                      </div>
-                    )}
-
-                    {selectedLesson.Mark_Scheme_URL && (
-                      <a
-                        href={selectedLesson.Mark_Scheme_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="w-full sm:w-auto inline-flex bg-white border border-slate-200 hover:border-emerald-400 rounded-2xl p-3.5 text-xs font-semibold text-slate-800 items-center gap-2 shadow-sm transition"
-                      >
-                        <Award className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>Mark Scheme PDF</span>
-                      </a>
-                    )}
-                  </div>
-                )}
-
-                <SlidesSection slides={lessonSlides} compact />
-
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
-                    Summary Notes
-                  </h3>
-                  <div className="space-y-3.5 text-sm text-slate-800 leading-loose">
-                    {prepareMathContent(selectedLesson.Summary_Notes)
-                      .split(/\n\s*\n/)
-                      .filter(Boolean)
-                      .map((block, index) => (
-                        <div key={index} className="leading-relaxed">
-                          <FormattedTutorMessage content={block} />
                         </div>
-                      ))}
-                  </div>
-                </div>
+                      )}
 
-                {selectedLesson.Examiner_Tip && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
-                    <Lightbulb className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                    <div className="min-w-0 flex-1">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
-                        Pearson Edexcel Examiner Tip
-                      </h4>
-                      <div className="text-xs text-amber-900 mt-1.5 leading-loose">
-                        <FormattedTutorMessage content={formatChemistryText(prepareMathContent(selectedLesson.Examiner_Tip))} />
-                      </div>
-                    </div>
-                  </div>
-                )}
+                      {currentGuidedStep.phase === 'QUIZ' && lessonQuizzes.length > 0 && (
+                        <div className="space-y-4 pt-2 border-t border-slate-200">
+                          {lessonQuizzes.map((q, idx) => {
+                            const chosen = quizAnswers[q.Quiz_ID];
+                            const correct = String(q.Correct_Option).trim().toUpperCase();
 
-                {lessonQuizzes.length > 0 && (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                        <HelpCircle className="w-4 h-4 text-blue-600" />
-                        Topic Practice Quiz ({lessonQuizzes.length} Questions)
-                      </h3>
-                    </div>
+                            return (
+                              <div
+                                key={q.Quiz_ID}
+                                className="pb-4 border-b border-slate-200 last:border-b-0 space-y-2.5"
+                              >
+                                <p className="text-sm font-semibold text-slate-900">
+                                  {idx + 1}. {cleanQuizText(q.Question_Text)}
+                                </p>
+                                <div className="space-y-1.5">
+                                  {['A', 'B', 'C', 'D'].map((opt) => {
+                                    const label = q[`Option_${opt}`];
+                                    if (!label) return null;
+                                    const isSelected = chosen === opt;
+                                    let btnStyle = 'bg-white border-slate-200 text-slate-700';
 
-                    {lessonQuizzes.map((q, idx) => {
-                      const chosen = quizAnswers[q.Quiz_ID];
-                      const correct = String(q.Correct_Option).trim().toUpperCase();
+                                    if (quizSubmitted) {
+                                      if (opt === correct) {
+                                        btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold';
+                                      } else if (isSelected && opt !== correct) {
+                                        btnStyle = 'bg-rose-50 border-rose-500 text-rose-900';
+                                      }
+                                    } else if (isSelected) {
+                                      btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-semibold';
+                                    }
 
-                      return (
-                        <div
-                          key={q.Quiz_ID}
-                          className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
-                        >
-                          <p className="text-sm font-semibold text-slate-900">
-                            {idx + 1}. {cleanQuizText(q.Question_Text)}
-                          </p>
-                          <div className="space-y-1.5">
-                            {['A', 'B', 'C', 'D'].map((opt) => {
-                              const label = q[`Option_${opt}`];
-                              if (!label) return null;
-                              const isSelected = chosen === opt;
-                              let btnStyle = 'bg-white border-slate-200 text-slate-700';
+                                    return (
+                                      <button
+                                        key={opt}
+                                        type="button"
+                                        disabled={quizSubmitted}
+                                        onClick={() =>
+                                          setQuizAnswers((prev) => ({ ...prev, [q.Quiz_ID]: opt }))
+                                        }
+                                        className={`w-full text-left px-3.5 py-2.5 rounded-lg border text-xs transition ${btnStyle}`}
+                                      >
+                                        <span className="font-bold mr-2">{opt}.</span>
+                                        {cleanQuizText(label)}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
 
-                              if (quizSubmitted) {
-                                if (opt === correct) {
-                                  btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold';
-                                } else if (isSelected && opt !== correct) {
-                                  btnStyle = 'bg-rose-50 border-rose-500 text-rose-900';
-                                }
-                              } else if (isSelected) {
-                                btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-semibold';
-                              }
+                                {quizSubmitted && q.Explanation && (
+                                  <p className="text-xs text-slate-600 border-l-2 border-slate-300 pl-3 py-1">
+                                    <span className="font-bold text-slate-800">Explanation: </span>
+                                    {cleanQuizText(q.Explanation)}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
 
-                              return (
-                                <button
-                                  key={opt}
-                                  type="button"
-                                  disabled={quizSubmitted}
-                                  onClick={() =>
-                                    setQuizAnswers((prev) => ({ ...prev, [q.Quiz_ID]: opt }))
-                                  }
-                                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition ${btnStyle}`}
-                                >
-                                  <span className="font-bold mr-2">{opt}.</span>
-                                  {cleanQuizText(label)}
-                                </button>
-                              );
-                            })}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setQuizSubmitted(true)}
+                            className="w-full py-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
+                          >
+                            Check Quiz Answers
+                          </button>
+                        </div>
+                      )}
 
-                          {quizSubmitted && q.Explanation && (
-                            <p className="text-xs text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
-                              <span className="font-bold text-slate-800">Explanation: </span>
-                              {cleanQuizText(q.Explanation)}
-                            </p>
+                      {(worksheetItems.length > 0 || selectedLesson.Mark_Scheme_URL) && (
+                        <div className="border-t border-slate-200 divide-y divide-slate-200 text-xs">
+                          {worksheetItems.map((ws, idx) => (
+                            <a
+                              key={`${ws.url}-${idx}`}
+                              href={ws.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="py-3 flex items-center justify-between gap-2 text-slate-800 hover:text-blue-700 font-medium"
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                                <span className="truncate">{ws.label}</span>
+                              </span>
+                              <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            </a>
+                          ))}
+                          {selectedLesson.Mark_Scheme_URL && (
+                            <a
+                              href={selectedLesson.Mark_Scheme_URL}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="py-3 flex items-center justify-between gap-2 text-slate-800 hover:text-emerald-700 font-medium"
+                            >
+                              <span className="flex items-center gap-2">
+                                <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+                                <span>Mark Scheme PDF</span>
+                              </span>
+                              <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            </a>
                           )}
                         </div>
-                      );
-                    })}
+                      )}
 
+                      {lessonSlides.length > 0 && (
+                        <details className="border-t border-slate-200 pt-3">
+                          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-700 hover:text-blue-700">
+                            Teaching Slides ({lessonSlides.length})
+                          </summary>
+                          <div className="pt-3">
+                            <SlidesSection slides={lessonSlides} compact />
+                          </div>
+                        </details>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Step navigation */}
+                  <div className="px-5 py-3.5 flex items-center justify-between gap-3">
                     <button
                       type="button"
-                      onClick={() => setQuizSubmitted(true)}
-                      className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
+                      disabled={guidedStepIndex === 0}
+                      onClick={() => setGuidedStepIndex((prev) => Math.max(0, prev - 1))}
+                      className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-bold text-slate-800 transition"
                     >
-                      Check Quiz Answers
+                      ← Back
                     </button>
+
+                    {guidedStepIndex < guidedSteps.length - 1 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setGuidedStepIndex((prev) => Math.min(guidedSteps.length - 1, prev + 1))
+                        }
+                        className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
+                      >
+                        Continue →
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toggleLessonComplete(selectedLesson.Lesson_ID)}
+                        className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
+                      >
+                        {completedLessons.includes(selectedLesson.Lesson_ID)
+                          ? 'Completed ✓'
+                          : 'Finish & Mark Completed'}
+                      </button>
+                    )}
                   </div>
-                )}
+                </article>
               </div>
             )}
           </>
@@ -2081,6 +2513,32 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {zoomedImage && (
+        <div
+          onClick={() => setZoomedImage(null)}
+          className="fixed inset-0 z-50 bg-slate-950/90 flex flex-col items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomedImage(null)}
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={zoomedImage.url}
+            alt={zoomedImage.caption || 'Lesson diagram'}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[82vh] object-contain rounded-xl bg-white p-2 shadow-2xl"
+          />
+          {zoomedImage.caption && (
+            <p className="text-xs text-slate-200 text-center mt-3 max-w-lg">
+              {zoomedImage.caption}
+            </p>
+          )}
+        </div>
+      )}
 
       {showQuizGenModal && isAdmin && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">

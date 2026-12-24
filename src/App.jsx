@@ -197,7 +197,8 @@ function formatSummaryNotes(text = '') {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
-/*function formatChemistryText(text = '') {
+
+function formatChemistryText(text = '') {
   return String(text)
     // Units & concentration/enthalpy/rate expressions
     .replace(/mol\/dm3\b/g, 'mol/dm³')
@@ -320,95 +321,8 @@ function formatSummaryNotes(text = '') {
     .replace(/\bCl2\b/g, 'Cl₂')
     .replace(/\bBr2\b/g, 'Br₂')
     .replace(/\bI2\b/g, 'I₂');
-}*/
-function formatChemistryText(text = '') {
-  let out = String(text ?? '');
-  if (!out) return '';
-
-  // Normalize TeX/ASCII units & negative exponents before compound/ion replacement
-  out = out
-    .replace(/\bmol\s*\/\s*dm\s*\^?\s*3\b/gi, 'mol/dm³')
-    .replace(/\bg\s*\/\s*dm\s*\^?\s*3\b/gi, 'g/dm³')
-    .replace(/\bkJ\s*\/\s*mol\b/gi, 'kJ/mol')
-    .replace(/\bJ\s*\/\s*g\s*\/\s*°?C\b/gi, 'J/g/°C')
-    .replace(/\bdm\s*\^\s*\{?\s*-3\s*\}?\b|\bdm-3\b/gi, 'dm⁻³')
-    .replace(/\bcm\s*\^\s*\{?\s*-3\s*\}?\b|\bcm-3\b/gi, 'cm⁻³')
-    .replace(/\bmol\s*\^\s*\{?\s*-1\s*\}?\b|\bmol-1\b/gi, 'mol⁻¹')
-    .replace(/\bdm\s*\^\s*\{?\s*3\s*\}?\b|\bdm3\b/gi, 'dm³')
-    .replace(/\bcm\s*\^\s*\{?\s*3\s*\}?\b|\bcm3\b/gi, 'cm³');
-
-  // Polyatomic & monatomic ions (handle ^2-, ^3+, 2+, - before plain formulas)
-  const ionReplacements = [
-    [/NH4\s*\^\s*\{?\s*\+\s*\}?|NH4\+(?![A-Za-z0-9])/g, 'NH₄⁺'],
-    [/H3O\s*\^\s*\{?\s*\+\s*\}?|H3O\+(?![A-Za-z0-9])/g, 'H₃O⁺'],
-    [/CO3\s*\^\s*\{?\s*2-\s*\}?|CO3\s*2-(?![A-Za-z0-9])/g, 'CO₃²⁻'],
-    [/SO4\s*\^\s*\{?\s*2-\s*\}?|SO4\s*2-(?![A-Za-z0-9])/g, 'SO₄²⁻'],
-    [/SO3\s*\^\s*\{?\s*2-\s*\}?|SO3\s*2-(?![A-Za-z0-9])/g, 'SO₃²⁻'],
-    [/PO4\s*\^\s*\{?\s*3-\s*\}?|PO4\s*3-(?![A-Za-z0-9])/g, 'PO₄³⁻'],
-    [/Cr2O7\s*\^\s*\{?\s*2-\s*\}?|Cr2O7\s*2-(?![A-Za-z0-9])/g, 'Cr₂O₇²⁻'],
-    [/HCO3-|(?<![A-Za-z0-9])HCO3-(?![A-Za-z0-9])/g, 'HCO₃⁻'],
-    [/NO3-|(?<![A-Za-z0-9])NO3-(?![A-Za-z0-9])/g, 'NO₃⁻'],
-    [/MnO4-|(?<![A-Za-z0-9])MnO4-(?![A-Za-z0-9])/g, 'MnO₄⁻'],
-    [/OH-(?![A-Za-z0-9])/g, 'OH⁻'],
-    [
-      /(Fe|Cu|Zn|Mg|Ca|Ba|Pb)\s*\^\s*\{?\s*2\+\s*\}?|\b(Fe|Cu|Zn|Mg|Ca|Ba|Pb)2\+(?![A-Za-z0-9])/g,
-      (_, a, b) => `${a || b}²⁺`
-    ],
-    [
-      /(Fe|Al)\s*\^\s*\{?\s*3\+\s*\}?|\b(Fe|Al)3\+(?![A-Za-z0-9])/g,
-      (_, a, b) => `${a || b}³⁺`
-    ],
-    [
-      /(Ag|Na|K|H)\s*\^\s*\{?\s*\+\s*\}?|\b(Ag|Na|K|H)\+(?![A-Za-z0-9])/g,
-      (_, a, b) => `${a || b}⁺`
-    ],
-    [
-      /(O|S)\s*\^\s*\{?\s*2-\s*\}?|\b(O|S)2-(?![A-Za-z0-9])/g,
-      (_, a, b) => `${a || b}²⁻`
-    ],
-    [
-      /(Cl|Br|I|F)\s*\^\s*\{?\s*-\s*\}?|\b(Cl|Br|I|F)-(?![A-Za-z0-9])/g,
-      (_, a, b) => `${a || b}⁻`
-    ]
-  ];
-
-  for (const [pattern, replacement] of ionReplacements) {
-    out = out.replace(pattern, replacement);
-  }
-
-  // Neutral molecules, acids, bases, salts & organic formulas
-  const compoundMap = [
-    ['H2SO4', 'H₂SO₄'], ['HNO3', 'HNO₃'], ['H3PO4', 'H₃PO₄'],
-    ['Ca(OH)2', 'Ca(OH)₂'], ['Ba(OH)2', 'Ba(OH)₂'], ['Fe2(SO4)3', 'Fe₂(SO₄)₃'],
-    ['(NH4)2SO4', '(NH₄)₂SO₄'], ['NH4NO3', 'NH₄NO₃'], ['NH4Cl', 'NH₄Cl'],
-    ['CaCO3', 'CaCO₃'], ['Na2CO3', 'Na₂CO₃'], ['NaHCO3', 'NaHCO₃'],
-    ['CuSO4', 'CuSO₄'], ['FeSO4', 'FeSO₄'], ['ZnSO4', 'ZnSO₄'],
-    ['MgSO4', 'MgSO₄'], ['BaSO4', 'BaSO₄'], ['AgNO3', 'AgNO₃'],
-    ['Pb(NO3)2', 'Pb(NO₃)₂'], ['Cu(NO3)2', 'Cu(NO₃)₂'], ['CaCl2', 'CaCl₂'],
-    ['MgCl2', 'MgCl₂'], ['Al2O3', 'Al₂O₃'], ['Fe2O3', 'Fe₂O₃'],
-    ['Fe3O4', 'Fe₃O₄'], ['SiO2', 'SiO₂'], ['H2O2', 'H₂O₂'],
-    ['CH3COOC2H5', 'CH₃COOC₂H₅'], ['CH3COOCH3', 'CH₃COOCH₃'],
-    ['C2H5COOH', 'C₂H₅COOH'], ['CH3COOH', 'CH₃COOH'], ['C6H12O6', 'C₆H₁₂O₆'],
-    ['C2H5OH', 'C₂H₅OH'], ['CH3OH', 'CH₃OH'], ['C3H7OH', 'C₃H₇OH'],
-    ['C4H10', 'C₄H₁₀'], ['C3H8', 'C₃H₈'], ['C2H6', 'C₂H₆'],
-    ['C4H8', 'C₄H₈'], ['C3H6', 'C₃H₆'], ['C2H4', 'C₂H₄'],
-    ['CO2', 'CO₂'], ['SO2', 'SO₂'], ['SO3', 'SO₃'], ['NO2', 'NO₂'],
-    ['N2O', 'N₂O'], ['NH3', 'NH₃'], ['H2O', 'H₂O'], ['H2S', 'H₂S'],
-    ['CH4', 'CH₄'], ['HCOOH', 'HCOOH'], ['NaOH', 'NaOH'], ['KOH', 'KOH'],
-    ['CuO', 'CuO'], ['ZnO', 'ZnO'], ['MgO', 'MgO'], ['CaO', 'CaO'],
-    ['HCl', 'HCl'], ['HBr', 'HBr'], ['HI', 'HI'], ['HF', 'HF'],
-    ['H2', 'H₂'], ['N2', 'N₂'], ['O2', 'O₂'], ['O3', 'O₃'],
-    ['F2', 'F₂'], ['Cl2', 'Cl₂'], ['Br2', 'Br₂'], ['I2', 'I₂']
-  ];
-
-  for (const [plain, sub] of compoundMap) {
-    const escaped = plain.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`, 'g'), sub);
-  }
-
-  return out;
 }
-/*
+
 function prepareMathContent(text = '') {
   let out = formatChemistryText(formatSummaryNotes(restoreSheetFractionDates(text)));
   if (!out) return '';
@@ -544,165 +458,8 @@ function prepareMathContent(text = '') {
       return s;
     })
     .join('');
-}*/
-function prepareMathContent(text = '') {
-  let out = formatSummaryNotes(restoreSheetFractionDates(text));
-  if (!out) return '';
-
-  // Stash currency amounts like $5 or $12.50 before splitting on $ / $$ delimiters
-  const currencyTokens = [];
-  out = out.replace(/(?<![A-Za-z0-9$])\$(\d+(?:\.\d+)?)(?![A-Za-z0-9$])/g, (m) => {
-    const idx = currencyTokens.length;
-    currencyTokens.push(m);
-    return `@@CURR${idx}@@`;
-  });
-
-  // Remove stray \left / \right tokens so KaTeX never fails on unpaired delimiters
-  out = out.replace(/\\(?:left|right)/g, '');
-
-  // Fix any '^' that was already turned into '∩' in powers/indices
-  out = out.replace(
-    /([A-Za-z0-9]+|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
-    '$1^$2'
-  );
-
-  // Convert nth root expressions
-  out = out.replace(
-    /\(?\s*(\d+|[a-z])th\s+root\s+of\s+([^()]+?)\s*\)?\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?\d+|[A-Za-z0-9]+)/gi,
-    (_, n, inner, pow) => {
-      const cleanPow = String(pow).replace(/^\(|\)$|^\{|\}$/g, '');
-      return `$\\sqrt[${n}]{${inner.trim()}}^{${cleanPow}}$`;
-    }
-  );
-  out = out.replace(
-    /\b(\d+|[a-z])th\s+root\s+of\s+([A-Za-z0-9]+)/gi,
-    (_, n, inner) => `$\\sqrt[${n}]{${inner}}$`
-  );
-
-  const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
-  const rendered = segments
-    .map((seg) => {
-      if (!seg) return '';
-
-      // Preserve explicit LaTeX segments for KaTeX; only fix accidental \cap in powers
-      if (seg.startsWith('$$') && seg.endsWith('$$')) {
-        const inner = seg
-          .slice(2, -2)
-          .replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1')
-          .trim();
-        return `\n\n$$${inner}$$\n\n`;
-      }
-      if (seg.startsWith('$') && seg.endsWith('$')) {
-        const inner = seg
-          .slice(1, -1)
-          .replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1')
-          .trim();
-        return `$${inner}$`;
-      }
-
-      let s = formatChemistryText(seg)
-        .replace(/\\times\b/g, ' × ')
-        .replace(/\\div\b/g, ' ÷ ')
-        .replace(/\\pm\b/g, ' ± ')
-        .replace(/\\mp\b/g, ' ∓ ')
-        .replace(/\\neq\b/g, ' ≠ ')
-        .replace(/\\le\b/g, ' ≤ ')
-        .replace(/\\ge\b/g, ' ≥ ')
-        .replace(/\\rightarrow\b|\\to\b/g, ' → ')
-        .replace(/\\cdot\b/g, '·');
-
-      const mathTokens = [];
-      const stashMath = (latex) => {
-        const idx = mathTokens.length;
-        mathTokens.push(latex);
-        return `@@MATH${idx}@@`;
-      };
-
-      const unwrapExp = (exp = '') =>
-        String(exp)
-          .replace(/^\(|\)$|^\{|\}$/g, '')
-          .replace(/\$/g, '')
-          .trim();
-
-      // Convert \frac{a}{b} outside $...$ into inline KaTeX
-      s = s.replace(
-        /\\frac\{([^{}]+)\}\{([^{}]+)\}/g,
-        (_, num, den) => stashMath(`$\\frac{${num.trim()}}{${den.trim()}}$`)
-      );
-
-      // 1. Nested powers like (a^m)^n
-      s = s.replace(
-        /\(([A-Za-z0-9]+)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)\)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
-        (_, base, innerExp, outerExp) =>
-          stashMath(
-            `$(${base.replace(/\$/g, '')}^{${unwrapExp(innerExp)}})^{${unwrapExp(outerExp)}}$`
-          )
-      );
-
-      // 2. Parenthesized exponents like a^(m+n), (ab)^(1/2)
-      s = s.replace(
-        /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*\(([^()]+)\)/g,
-        (_, base, exp) => stashMath(`$${base.replace(/\$/g, '')}^{${unwrapExp(exp)}}$`)
-      );
-
-      // 3. Braced or unbraced exponents like a^{m+n}, a^2, 10^n
-      s = s.replace(
-        /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*(\{[^}]+\}|-?[A-Za-z0-9]+)/g,
-        (_, base, exp) => stashMath(`$${base.replace(/\$/g, '')}^{${unwrapExp(exp)}}$`)
-      );
-
-      // Set notation
-      s = s.replace(/\b([a-zA-Z0-9]+)\s+in\s+([A-Z][A-Za-z0-9]*)\b/g, (m, left, right) =>
-        /^(is|are|was|were|be|been|being|am)$/i.test(left) ? m : `${left} ∈ ${right}`
-      );
-      s = s.replace(/\b([A-Za-z0-9]+)\s+subset\s+([A-Za-z0-9]+)\b/g, '$1 ⊂ $2');
-      s = s.replace(/\b([A-Z][A-Za-z0-9]*)\s*\^\s*([A-Z][A-Za-z0-9]*)\b/g, '$1 ∩ $2');
-      s = s.replace(/\b([A-Za-z0-9]+)\s+U\s+([A-Za-z0-9]+)\b/g, '$1 ∪ $2');
-      s = s.replace(/\(A\s*∪\s*B\s*∪\s*C\)'/g, '(A ∪ B ∪ C)′');
-      s = s.replace(/\(A\s*∪\s*B\)'/g, '(A ∪ B)′');
-      s = s.replace(/\(A\s*∩\s*B\)'/g, '(A ∩ B)′');
-      s = s.replace(/\b([A-Za-z0-9]+)'(?=\s|[),.;]|$)/g, '$1′');
-      s = s.replace(/empty set\s*=\s*\{\}\s*or\s*null/gi, 'empty set = ∅');
-
-      // Math symbols & expressions
-      s = s.replace(/\bpi\b/gi, 'π');
-      s = s.replace(/\bdeg\b/gi, '°');
-      s = s.replace(/\bsqrt\(([^)]+)\)/gi, (_, inner) =>
-        stashMath(
-          `$\\sqrt{${inner.replace(/\$/g, '').replace(/([a-zA-Z0-9])\*([a-zA-Z0-9])/g, '$1 \\cdot $2')}}$`
-        )
-      );
-      s = s.replace(/\+\/-/g, '±');
-      s = s.replace(/-\/\+/g, '∓');
-      s = s.replace(/\!=|=<>/g, '≠');
-      s = s.replace(/<=/g, '≤');
-      s = s.replace(/>=/g, '≥');
-      s = s.replace(/->/g, '→');
-
-      // Multiplication 'x' between expressions/numbers/variables
-      s = s.replace(/([A-Za-z0-9)′])\s+x\s+([A-Za-z0-9($])/g, '$1 × $2');
-      s = s.replace(/\b([a-zA-Z0-9]+)\*([a-zA-Z0-9(])/g, '$1·$2');
-
-      // Greek
-      s = s.replace(/\bDelta\s*([A-Za-z]+)/g, (_, sym) => stashMath(`$\\Delta ${sym}$`));
-      s = s.replace(/Δ/g, () => stashMath('$\\Delta$'));
-      s = s.replace(/\btheta\b/g, () => stashMath('$\\theta$'));
-      s = s.replace(/\blambda\b/g, () => stashMath('$\\lambda$'));
-      s = s.replace(/\bmu\b/g, () => stashMath('$\\mu$'));
-      s = s.replace(/\bohm\b/gi, () => stashMath('$\\Omega$'));
-
-      s = s.replace(/@@MATH(\d+)@@/g, (_, idx) => mathTokens[Number(idx)] || '');
-      s = s.replace(/\$\s*\$/g, ' ');
-      return s;
-    })
-    .join('');
-
-  return rendered
-    .replace(/@@CURR(\d+)@@/g, (_, idx) => currencyTokens[Number(idx)] || '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 }
-/*
+
 function cleanQuizText(val = '') {
   const cleaned = restoreSheetFractionDates(val)
     .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')
@@ -726,41 +483,8 @@ function cleanQuizText(val = '') {
     )
     .replace(/\\/g, '')
     .replace(/\$/g, '');
-}*/
-function cleanQuizText(val = '') {
-  const cleaned = restoreSheetFractionDates(val)
-    .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')
-    .replace(/(?:\.\s*\/\/\d+\.|\.\s*\d+\.\s+(?=[A-Z]))[\s\S]*$/, '')
-    .trim();
-
-  // Protect currency amounts like $5 or $12.50 before prepareMathContent splits on $
-  const withCurrency = cleaned.replace(
-    /(?<![A-Za-z0-9$])\$(\d+(?:\.\d+)?)(?![A-Za-z0-9$])/g,
-    'USD $1'
-  );
-
-  const formatted = formatChemistryText(prepareMathContent(withCurrency))
-    .replace(/\b60\s+∈\s+the\b/g, '60 in the');
-
-  return formatted
-    .replace(/\$\$([\s\S]*?)\$\$/g, '($1)')
-    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
-    .replace(/\\sqrt\[([^\]]+)\]\{([^}]+)\}/g, '$1√($2)')
-    .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
-    .replace(/\\text\{([^{}]+)\}/g, '$1')
-    .replace(
-      /\$([^$]+?)\^\{([^}]+)\}\$/g,
-      (_, base, exp) => `${base.replace(/^\$|\$$/g, '')}${toUnicodeSuperscript(exp)}`
-    )
-    .replace(
-      /\$([^$]+?)\^([^\s$]+)\$/g,
-      (_, base, exp) => `${base.replace(/^\$|\$$/g, '')}${toUnicodeSuperscript(exp)}`
-    )
-    .replace(/\\([a-zA-Z]+)/g, '$1')
-    .replace(/\\/g, '')
-    .replace(/\$/g, '')
-    .trim();
 }
+
 function normalizeTutorBannerPhrases(text = '', alreadyGreeted = false) {
   let out = String(text || '').trim();
   if (!out) return '';
@@ -926,13 +650,10 @@ function extractLearnHighlight(bodyText = '') {
 }
 
 function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
-  const lessonId = String(lesson.Lesson_ID || '').trim().toUpperCase();
+  const lessonId = String(lesson.Lesson_ID || '').trim();
   const lessonFallbackImage = getLessonFallbackImageUrl(lesson);
   const matchedSheetSteps = (Array.isArray(customLessonSteps) ? customLessonSteps : [])
-    .filter(
-      (row) =>
-        String(row?.Lesson_ID || row?.lesson_id || '').trim().toUpperCase() === lessonId
-    )
+    .filter((row) => String(row?.Lesson_ID || row?.lesson_id || '').trim() === lessonId)
     .sort((a, b) => Number(a.Step_Order || a.step_order || 0) - Number(b.Step_Order || b.step_order || 0));
 
   if (matchedSheetSteps.length > 0) {
@@ -947,20 +668,29 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
       const isFirstLearn = phase === 'LEARN' && learnSeenCount === 0;
       if (phase === 'LEARN') learnSeenCount += 1;
 
-      // Store raw Lesson_Steps strings; prepareMathContent runs at render time
       return {
         phase,
         badge: phase,
-        heading: String(row.Heading || row.heading || lesson.Lesson_Title || `Step ${idx + 1}`).trim(),
+        heading: prepareMathContent(
+          String(row.Heading || row.heading || lesson.Lesson_Title || `Step ${idx + 1}`).trim()
+        ),
         sublabel:
           phase === 'THINK FIRST'
             ? `${lesson.Unit_Topic || 'Core Topic'} • ~${lesson.Duration_Min || 20} mins`
-            : lesson.Unit_Topic || lesson.Lesson_ID,
-        highlightLabel: String(row.Highlight_Label || row.highlight_label || '').trim(),
-        highlightText: String(row.Highlight_Text || row.highlight_text || '').trim(),
-        body: String(row.Body_Content || row.body_content || '').trim(),
+            : lesson.Unit_Topic || lessonId,
+        highlightLabel: prepareMathContent(
+          String(row.Highlight_Label || row.highlight_label || '').trim()
+        ),
+        highlightText: prepareMathContent(
+          String(row.Highlight_Text || row.highlight_text || '').trim()
+        ),
+        body: prepareMathContent(
+          String(row.Body_Content || row.body_content || '').trim()
+        ),
         imageUrl: rowImage || (phase === 'LEARN' ? lessonFallbackImage : ''),
-        imageCaption: String(row.Image_Caption || row.image_caption || '').trim(),
+        imageCaption: prepareMathContent(
+          String(row.Image_Caption || row.image_caption || '').trim()
+        ),
         showVideo: phase === 'LEARN' && (isFirstLearn || explicitShowVideo)
       };
     });
@@ -989,10 +719,11 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
         phase: 'RECAP',
         badge: 'RECAP',
         heading: 'Examiner Recap & Mastery Check',
-        sublabel: lesson.Lesson_ID || 'Recap',
-        body:
+        sublabel: lessonId || 'Recap',
+        body: prepareMathContent(
           lesson.Examiner_Tip ||
-          'Review key formulas, definitions, and mark-scheme requirements, then mark this lesson as completed.',
+            'Review key formulas, definitions, and mark-scheme requirements, then mark this lesson as completed.'
+        ),
         imageUrl: '',
         imageCaption: '',
         showVideo: false
@@ -1015,9 +746,11 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
   steps.push({
     phase: 'THINK FIRST',
     badge: 'THINK FIRST',
-    heading: lesson.Lesson_Title || 'Lesson Overview',
+    heading: prepareMathContent(lesson.Lesson_Title || 'Lesson Overview'),
     sublabel: `${lesson.Unit_Topic || 'Core Topic'} • ~${lesson.Duration_Min || 20} mins`,
-    body: `Before reviewing "${lesson.Lesson_Title || 'this topic'}", focus on the core rules, definitions, and mark-scheme steps required for Pearson Edexcel IGCSE.`,
+    body: prepareMathContent(
+      `Before reviewing "${lesson.Lesson_Title || 'this topic'}", focus on the core rules, definitions, and mark-scheme steps required for Pearson Edexcel IGCSE.`
+    ),
     showVideo: false
   });
 
@@ -1031,11 +764,13 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
     steps.push({
       phase: 'LEARN',
       badge: 'LEARN',
-      heading: hasLeadTerm ? cleanBlock.slice(0, colonIdx).trim() : `Key Point ${idx + 1}`,
+      heading: prepareMathContent(
+        hasLeadTerm ? cleanBlock.slice(0, colonIdx).trim() : `Key Point ${idx + 1}`
+      ),
       sublabel: lesson.Unit_Topic || lesson.Lesson_ID,
-      highlightLabel: extracted.highlightLabel,
-      highlightText: extracted.highlightText,
-      body: extracted.detailText || rawBody,
+      highlightLabel: prepareMathContent(extracted.highlightLabel),
+      highlightText: prepareMathContent(extracted.highlightText),
+      body: prepareMathContent(extracted.detailText || rawBody),
       imageUrl: idx === 0 ? lessonFallbackImage : '',
       showVideo: idx === 0
     });
@@ -1057,9 +792,10 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
     badge: 'RECAP',
     heading: 'Examiner Recap & Mastery Check',
     sublabel: lesson.Lesson_ID || 'Recap',
-    body:
+    body: prepareMathContent(
       lesson.Examiner_Tip ||
-      'Review key formulas, definitions, and mark-scheme requirements, then mark this lesson as completed.',
+        'Review key formulas, definitions, and mark-scheme requirements, then mark this lesson as completed.'
+    ),
     showVideo: false
   });
 
@@ -2237,7 +1973,7 @@ export default function App() {
                           {currentGuidedStep.badge} · {currentGuidedStep.sublabel}
                         </p>
                         <h3 className="text-lg font-bold text-slate-950">
-                          <FormattedTutorMessage content={prepareMathContent(currentGuidedStep.heading)} />
+                          <FormattedTutorMessage content={currentGuidedStep.heading} />
                         </h3>
                         <p className="text-xs font-semibold text-slate-500">
                           Part {currentGuidedStep.partNumber} of {currentGuidedStep.totalParts}
@@ -2250,14 +1986,14 @@ export default function App() {
                             {currentGuidedStep.highlightLabel || 'KEY CONCEPT'}
                           </span>
                           <div className="text-sm font-semibold text-slate-900 leading-relaxed">
-                            <FormattedTutorMessage content={prepareMathContent(currentGuidedStep.highlightText)} />
+                            <FormattedTutorMessage content={currentGuidedStep.highlightText} />
                           </div>
                         </div>
                       )}
 
                       {currentGuidedStep.body && (
                         <div className="text-[15px] text-slate-800 leading-loose">
-                          <FormattedTutorMessage content={prepareMathContent(currentGuidedStep.body)} />
+                          <FormattedTutorMessage content={currentGuidedStep.body} />
                         </div>
                       )}
 

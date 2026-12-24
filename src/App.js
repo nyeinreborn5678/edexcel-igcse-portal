@@ -285,6 +285,7 @@ function formatChemistryText(text = '') {
 
   return out;
 }
+
 function prepareMathContent(text = '') {
   let out = formatSummaryNotes(restoreSheetFractionDates(text));
   if (!out) return '';
@@ -299,6 +300,12 @@ function prepareMathContent(text = '') {
 
   out = out.replace(/\\(?:left|right)/g, '');
 
+  // Repair $ nested inside TeX braces/commands (e.g. {$M_{r}} -> {M_{r}})
+  for (let i = 0; i < 3; i++) {
+    out = out.replace(/(\\(?:text|frac|dfrac|sqrt|mathrm|mathbf)\{[^{}\n]*?)\$([^{}\n]*?\})/g, '$1$2');
+    out = out.replace(/(\{[^}\n]*?)\$([^}\n]*?\})/g, '$1$2');
+  }
+
   // Normalize squashed degree/Celsius, glued arrows, and bare \text{C}
   out = out
     .replace(/(\d+)\s*°?\s*Cand\s*boils\s*at\s*(\d+)\s*°?\s*(?:\\text\{C\}|C)?/gi, '$1°C and boils at $2°C')
@@ -308,6 +315,25 @@ function prepareMathContent(text = '') {
     .replace(/\\text\{C\}/g, '°C')
     .replace(/\^\s*\{\s*\\circ\s*\}/g, '°')
     .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ');
+
+  // Fix orphan $$ at the end of scientific notation like "6 × 10^{23}$$"
+  out = out.replace(
+    /(^|[\s(:>])(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\$\$(?![A-Za-z0-9$])/g,
+    (_, pre, expr) => `${pre}$${expr.replace(/×/g, '\\times')}$`
+  );
+
+  // Fix un-delimited "=" + \frac ... \times 100 (e.g. Percentage by mass =\frac{...}\times 100)
+  out = out.replace(
+    /(=)\s*(\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^$\n]+)?)(?=\n|$)/g,
+    (_, eq, expr) => {
+      const cleanExpr = expr
+        .replace(/×/g, '\\times')
+        .replace(/·/g, '\\cdot')
+        .replace(/\$/g, '')
+        .trim();
+      return `${eq} $${cleanExpr}$`;
+    }
+  );
 
   // Unwrap prose-only $...$ spans so KaTeX doesn't squash spaces
   out = out.replace(/(?<!\$)\$([^$\n]+?)\$(?!\$)/g, (match, inner) => {
@@ -322,12 +348,6 @@ function prepareMathContent(text = '') {
     return match;
   });
 
-  // Wrap unwrapped "=" + \frac formulas in $$...$$
-  out = out.replace(
-    /(^|\n)([^$\n]*=\s*\\d?frac\{[\s\S]*?\}(?:\s*\\(?:times|cdot)\s*[^$\n]+)?)(?=\n|$)/g,
-    (_, lead, expr) => `${lead}\n\n$$${expr.trim()}$$\n\n`
-  );
-
   const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
   const rendered = segments
     .map((seg) => {
@@ -336,6 +356,7 @@ function prepareMathContent(text = '') {
       if (seg.startsWith('$$') && seg.endsWith('$$')) {
         const inner = seg
           .slice(2, -2)
+          .replace(/\$/g, '')
           .replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1')
           .trim();
         return `\n\n$$${inner}$$\n\n`;
@@ -343,6 +364,7 @@ function prepareMathContent(text = '') {
       if (seg.startsWith('$') && seg.endsWith('$')) {
         const inner = seg
           .slice(1, -1)
+          .replace(/\$/g, '')
           .replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1')
           .trim();
         return `$${inner}$`;
@@ -374,18 +396,18 @@ function prepareMathContent(text = '') {
 
       s = s.replace(
         /\\frac\{([^{}]+)\}\{([^{}]+)\}/g,
-        (_, num, den) => stashMath(`$\\frac{${num.trim()}}{${den.trim()}}$`)
+        (_, num, den) => stashMath(`$\\frac{${num.replace(/\$/g, '').trim()}}{${den.replace(/\$/g, '').trim()}}$`)
       );
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
         (_, base, exp) => stashMath(`$${base}^{${unwrapExp(exp)}}$`)
       );
       s = s.replace(/\bsqrt\(([^)]+)\)/gi, (_, inner) =>
-        stashMath(`$\\sqrt{${inner.trim()}}$`)
+        stashMath(`$\\sqrt{${inner.replace(/\$/g, '').trim()}}$`)
       );
       // Format chemistry/physics symbols like A_r, M_r, E_k outside math spans
       s = s.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, (_, sym, sub) =>
-        stashMath(`$${sym}_{${sub}}$$`)
+        stashMath(`$${sym}_{${sub}}$`)
       );
       s = s.replace(/@@MATH(\d+)@@/g, (_, idx) => mathTokens[Number(idx)] || '');
 

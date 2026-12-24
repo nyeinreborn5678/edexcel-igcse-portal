@@ -413,8 +413,6 @@ function cleanQuizText(val = '') {
     'USD $1'
   );
 
-  const formatted = formatChemistryText(prepareMathContent(withCurrency))
-    .replace(/\b60\s+∈\s+the\b/g, '60 in the');
   const normalizedQuiz = withCurrency
     .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
     .replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, '$1$2');

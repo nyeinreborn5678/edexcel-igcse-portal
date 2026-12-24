@@ -408,143 +408,7 @@ function formatChemistryText(text = '') {
 
   return out;
 }
-/*
-function prepareMathContent(text = '') {
-  let out = formatChemistryText(formatSummaryNotes(restoreSheetFractionDates(text)));
-  if (!out) return '';
 
-  // Remove stray \left / \right tokens so KaTeX never fails on unpaired delimiters
-  out = out.replace(/\\(?:left|right)/g, '');
-
-  // Normalize common TeX operators inside plain sheet text so KaTeX/renderer stays consistent
-  out = out
-    .replace(/\\times\b/g, ' × ')
-    .replace(/\\div\b/g, ' ÷ ')
-    .replace(/\\pm\b/g, ' ± ')
-    .replace(/\\mp\b/g, ' ∓ ')
-    .replace(/\\neq\b/g, ' ≠ ')
-    .replace(/\\le\b/g, ' ≤ ')
-    .replace(/\\ge\b/g, ' ≥ ')
-    .replace(/\\rightarrow\b|\\to\b/g, ' → ')
-    .replace(/\\cdot\b/g, '·');
-
-  // Fix any '^' that was already turned into '∩' in powers/indices
-  out = out.replace(
-    /([A-Za-z0-9]+|\([^()]+\))\s*∩\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
-    '$1^$2'
-  );
-
-  // Convert nth root expressions
-  out = out.replace(
-    /\(?\s*(\d+|[a-z])th\s+root\s+of\s+([^()]+?)\s*\)?\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?\d+|[A-Za-z0-9]+)/gi,
-    (_, n, inner, pow) => {
-      const cleanPow = String(pow).replace(/^\(|\)$|^\{|\}$/g, '');
-      return `$\\sqrt[${n}]{${inner.trim()}}^{${cleanPow}}$`;
-    }
-  );
-  out = out.replace(
-    /\b(\d+|[a-z])th\s+root\s+of\s+([A-Za-z0-9]+)/gi,
-    (_, n, inner) => `$\\sqrt[${n}]{${inner}}$`
-  );
-
-  const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
-  return segments
-    .map((seg) => {
-      if (!seg) return seg;
-
-      // Keep explicit LaTeX segments intact (only fix accidental \cap in powers)
-      if (seg.startsWith('$')) {
-        return seg.replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1');
-      }
-
-      let s = seg;
-
-      const mathTokens = [];
-      const stashMath = (latex) => {
-        const idx = mathTokens.length;
-        mathTokens.push(latex);
-        return `@@MATH${idx}@@`;
-      };
-
-      const unwrapExp = (exp = '') =>
-        String(exp)
-          .replace(/^\(|\)$|^\{|\}$/g, '')
-          .replace(/\$/g, '')
-          .trim();
-
-      // Convert \frac{a}{b} outside $...$ into inline KaTeX
-      s = s.replace(
-        /\\frac\{([^{}]+)\}\{([^{}]+)\}/g,
-        (_, num, den) => stashMath(`$\\frac{${num.trim()}}{${den.trim()}}$`)
-      );
-
-      // 1. Nested powers like (a^m)^n
-      s = s.replace(
-        /\(([A-Za-z0-9]+)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)\)\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
-        (_, base, innerExp, outerExp) =>
-          stashMath(`$(${base.replace(/\$/g, '')}^{${unwrapExp(innerExp)}})^{${unwrapExp(outerExp)}}$`)
-      );
-
-      // 2. Parenthesized exponents like a^(m+n), (ab)^(1/2)
-      s = s.replace(
-        /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*\(([^()]+)\)/g,
-        (_, base, exp) => stashMath(`$${base.replace(/\$/g, '')}^{${unwrapExp(exp)}}$`)
-      );
-
-      // 3. Braced or unbraced exponents like a^{m+n}, a^2, 10^n
-      s = s.replace(
-        /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*(\{[^}]+\}|-?[A-Za-z0-9]+)/g,
-        (_, base, exp) => stashMath(`$${base.replace(/\$/g, '')}^{${unwrapExp(exp)}}$`)
-      );
-
-      // Set notation
-      s = s.replace(/\b([a-zA-Z0-9]+)\s+in\s+([A-Z][A-Za-z0-9]*)\b/g, (m, left, right) =>
-        /^(is|are|was|were|be|been|being|am)$/i.test(left) ? m : `${left} ∈ ${right}`
-      );
-      s = s.replace(/\b([A-Za-z0-9]+)\s+subset\s+([A-Za-z0-9]+)\b/g, '$1 ⊂ $2');
-      s = s.replace(/\b([A-Z][A-Za-z0-9]*)\s*\^\s*([A-Z][A-Za-z0-9]*)\b/g, '$1 ∩ $2');
-      s = s.replace(/\b([A-Za-z0-9]+)\s+U\s+([A-Za-z0-9]+)\b/g, '$1 ∪ $2');
-      s = s.replace(/\(A\s*∪\s*B\s*∪\s*C\)'/g, '(A ∪ B ∪ C)′');
-      s = s.replace(/\(A\s*∪\s*B\)'/g, '(A ∪ B)′');
-      s = s.replace(/\(A\s*∩\s*B\)'/g, '(A ∩ B)′');
-      s = s.replace(/\b([A-Za-z0-9]+)'(?=\s|[),.;]|$)/g, '$1′');
-      s = s.replace(/empty set\s*=\s*\{\}\s*or\s*null/gi, 'empty set = ∅');
-
-      // Math symbols & expressions
-      s = s.replace(/\bpi\b/gi, 'π');
-      s = s.replace(/\bdeg\b/gi, '°');
-      s = s.replace(/\bsqrt\(([^)]+)\)/gi, (_, inner) =>
-        stashMath(`$\\sqrt{${inner.replace(/\$/g, '').replace(/([a-zA-Z0-9])\*([a-zA-Z0-9])/g, '$1 \\cdot $2')}}$`)
-      );
-      s = s.replace(/\+\/-/g, '±');
-      s = s.replace(/-\/\+/g, '∓');
-      s = s.replace(/\!=|=<>/g, '≠');
-      s = s.replace(/<=/g, '≤');
-      s = s.replace(/>=/g, '≥');
-      s = s.replace(/->/g, '→');
-
-      // Multiplication 'x' between expressions/numbers/variables
-      s = s.replace(
-        /([A-Za-z0-9)′])\s+x\s+([A-Za-z0-9($])/g,
-        '$1 × $2'
-      );
-      s = s.replace(/\b([a-zA-Z0-9]+)\*([a-zA-Z0-9(])/g, '$1·$2');
-
-      // Greek
-      s = s.replace(/\bDelta\s*([A-Za-z]+)/g, (_, sym) => stashMath(`$\\Delta ${sym}$`));
-      s = s.replace(/Δ/g, () => stashMath('$\\Delta$'));
-      s = s.replace(/\btheta\b/g, () => stashMath('$\\theta$'));
-      s = s.replace(/\blambda\b/g, () => stashMath('$\\lambda$'));
-      s = s.replace(/\bmu\b/g, () => stashMath('$\\mu$'));
-      s = s.replace(/\bohm\b/gi, () => stashMath('$\\Omega$'));
-
-      s = s.replace(/@@MATH(\d+)@@/g, (_, idx) => mathTokens[Number(idx)] || '');
-
-      s = s.replace(/\$\s*\$/g, ' ');
-      return s;
-    })
-    .join('');
-}*/
 function prepareMathContent(text = '') {
   let out = formatSummaryNotes(restoreSheetFractionDates(text));
   if (!out) return '';
@@ -559,17 +423,20 @@ function prepareMathContent(text = '') {
 
   out = out.replace(/\\(?:left|right)/g, '');
 
-  // Normalize degree-Celsius TeX forms first (fixes 0^\circ C, 100^{\circ}\text{C}, etc.)
+  // Normalize squashed degree/Celsius, glued arrows, and bare \text{C}
   out = out
+    .replace(/(\d+)\s*°?\s*Cand\s*boils\s*at\s*(\d+)\s*°?\s*(?:\\text\{C\}|C)?/gi, '$1°C and boils at $2°C')
+    .replace(/(\d+)\s*°?\s*Cand\s*(\d+)\s*°?\s*(?:\\text\{C\}|C)?/gi, '$1°C and $2°C')
     .replace(/([°\d])\s*\^\s*\{?\s*\\circ\s*\}?\s*\\?text\{?C\}?/g, '$1°C')
     .replace(/\\circ\s*\\?text\{?C\}?/g, '°C')
-    .replace(/\^\s*\{\s*\\circ\s*\}/g, '°');
+    .replace(/\\text\{C\}/g, '°C')
+    .replace(/\^\s*\{\s*\\circ\s*\}/g, '°')
+    .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ');
 
-  // If a single $...$ block wraps prose words (e.g. "$0^\circ C and boils at 100^\circ C$"),
-  // unwrap it so KaTeX doesn't squash spaces into "Candboilsat"
+  // Unwrap prose-only $...$ spans so KaTeX doesn't squash spaces
   out = out.replace(/(?<!\$)\$([^$\n]+?)\$(?!\$)/g, (match, inner) => {
-    const hasProseWords = /\b(?:and|or|at|in|of|the|to|for|with|boils|melts|respectively|is|are)\b/i.test(inner);
-    const hasMathCmd = /\\(?:frac|sqrt|sum|int|prod|vec|overline|underline|text|mathbf|mathrm)\b/.test(inner);
+    const hasProseWords = /\b(?:and|or|at|in|of|the|to|for|with|boils|melts|respectively|is|are|forms|closer)\b/i.test(inner);
+    const hasMathCmd = /\\(?:frac|sqrt|sum|int|prod|vec|overline|underline|text|mathbf|mathrm|times|cdot|pm|approx)\b/.test(inner);
     if (hasProseWords && !hasMathCmd) {
       return inner
         .replace(/\\circ\b/g, '°')
@@ -578,6 +445,12 @@ function prepareMathContent(text = '') {
     }
     return match;
   });
+
+  // Wrap unwrapped "=" + \frac formulas in $$...$$
+  out = out.replace(
+    /(^|\n)([^$\n]*=\s*\\d?frac\{[\s\S]*?\}(?:\s*\\(?:times|cdot)\s*[^$\n]+)?)(?=\n|$)/g,
+    (_, lead, expr) => `${lead}\n\n$$${expr.trim()}$$\n\n`
+  );
 
   const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
   const rendered = segments
@@ -634,6 +507,10 @@ function prepareMathContent(text = '') {
       s = s.replace(/\bsqrt\(([^)]+)\)/gi, (_, inner) =>
         stashMath(`$\\sqrt{${inner.trim()}}$`)
       );
+      // Format chemistry/physics symbols like A_r, M_r, E_k outside math spans
+      s = s.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, (_, sym, sub) =>
+        stashMath(`$${sym}_{${sub}}$$`)
+      );
       s = s.replace(/@@MATH(\d+)@@/g, (_, idx) => mathTokens[Number(idx)] || '');
 
       return s;
@@ -642,36 +519,12 @@ function prepareMathContent(text = '') {
 
   return rendered
     .replace(/@@CURR(\d+)@@/g, (_, idx) => currencyTokens[Number(idx)] || '')
+    .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
     .replace(/°\s*°C/g, '°C')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
-/*
-function cleanQuizText(val = '') {
-  const cleaned = restoreSheetFractionDates(val)
-    .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')
-    .replace(/(?:\.\s*\/\/\d+\.|\.\s*\d+\.\s+(?=[A-Z]))[\s\S]*$/, '')
-    .trim();
-  const safeMath = cleaned.replace(/\$(\d)/g, '\\$$1');
-  const formatted = formatChemistryText(prepareMathContent(safeMath))
-    .replace(/\b60\s+∈\s+the\b/g, '60 in the');
-
-  return formatted
-    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
-    .replace(/\\sqrt\[([^\]]+)\]\{([^}]+)\}/g, '$1√($2)')
-    .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
-    .replace(
-      /\$([^$]+?)\^\{([^}]+)\}\$/g,
-      (_, base, exp) => `${base.replace(/^\$|\$$/g, '')}${toUnicodeSuperscript(exp)}`
-    )
-    .replace(
-      /\$([^$]+?)\^([^\s$]+)\$/g,
-      (_, base, exp) => `${base.replace(/^\$|\$$/g, '')}${toUnicodeSuperscript(exp)}`
-    )
-    .replace(/\\/g, '')
-    .replace(/\$/g, '');
-}*/
 function cleanQuizText(val = '') {
   const cleaned = restoreSheetFractionDates(val)
     .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')
@@ -687,6 +540,12 @@ function cleanQuizText(val = '') {
   const formatted = formatChemistryText(prepareMathContent(withCurrency))
     .replace(/\b60\s+∈\s+the\b/g, '60 in the');
 
+  const normalizedQuiz = withCurrency
+    .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
+    .replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, '$1$2');
+
+  const formatted = formatChemistryText(prepareMathContent(normalizedQuiz))
+    .replace(/\b60\s+∈\s+the\b/g, '60 in the');
   return formatted
     .replace(/\$\$([\s\S]*?)\$\$/g, '($1)')
     .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
@@ -2235,8 +2094,8 @@ export default function App() {
                           </div>
                           {currentGuidedStep.imageCaption && (
                             <figcaption className="text-xs text-slate-500">
-                              <FormattedTutorMessage content={currentGuidedStep.imageCaption} />
-                            </figcaption>
+								<FormattedTutorMessage content={prepareMathContent(currentGuidedStep.imageCaption)} />
+							</figcaption>
                           )}
                         </figure>
                       )}

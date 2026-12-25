@@ -448,7 +448,6 @@ function prepareMathContent(text = '') {
     .replace(/\n{3,}/g, '\n\n')
     .replace(/(\{[^}\n]+\})\$\$/g, '$1$')
     .trim();
-    .trim();
 }
  
 function cleanQuizText(val = '') {

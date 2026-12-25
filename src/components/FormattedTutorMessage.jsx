@@ -2,71 +2,159 @@ import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 
-function escapeOrphanDollars(text = '') {
-  // Protect valid $$...$$ blocks first
+// Protect fenced code blocks (```...```) and inline code (`...`) before any text normalization.
+function protectCode(text = '') {
+  const spans = [];
+  const placeholder = (idx) => `@@CODE_SPAN_${idx}@@`;
+
+  // Fenced code blocks first
+  let out = String(text).replace(/(^|\n)(```[\s\S]*?```)(?=\n|$)/g, (match, lead, block) => {
+    const id = spans.length;
+    spans.push({ kind: 'block', lead, content: block });
+    return `${lead}${placeholder(id)}`;
+  });
+
+  // Inline code spans (handles single or multiple backticks)
+  out = out.replace(/(`+)([\s\S]*?)\1/g, (match, ticks, inner) => {
+    const id = spans.length;
+    spans.push({ kind: 'inline', ticks, content: inner });
+    return placeholder(id);
+  });
+
+  return { text: out, spans };
+}
+
+function restoreCode(text = '', spans = []) {
+  return String(text).replace(/@@CODE_SPAN_(\d+)@@/g, (_, idx) => {
+    const span = spans[Number(idx)];
+    if (!span) return '';
+    if (span.kind === 'block') {
+      return span.content;
+    }
+    return `${span.ticks}${span.content}${span.ticks}`;
+  });
+}
+
+function normalizeMathBlocks(text = '') {
+  return String(text)
+    // Convert \[...\] into display math $$...$$
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_, expr) => `\n$$\n${expr.trim()}\n$$\n`)
+    // Convert \(...\) into inline math $...$
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_, expr) => `$${expr.trim()}$`)
+    // Collapse 3+ consecutive $ into $$
+    .replace(/\${3,}/g, '$$');
+}
+
+function unescapeDoubleEscapedTexCommands(text = '') {
+  const blocks = [];
+  const protectedText = String(text).replace(/\$\$[\s\S]*?\$\$/g, (m) => {
+    const id = blocks.length;
+    blocks.push(m);
+    return `@@DISPLAY_MATH_${id}@@`;
+  });
+
+  const texCommands = [
+    'text', 'mathrm', 'mathbf', 'mathit', 'mathcal',
+    'frac', 'dfrac', 'tfrac', 'sqrt', 'cbrt',
+    'times', 'cdot', 'div', 'pm', 'mp', 'approx', 'neq', 'le', 'ge', 'leq', 'geq', 'equiv',
+    'rightarrow', 'leftarrow', 'leftrightarrow', 'Rightarrow', 'Leftarrow', 'Leftrightarrow', 'rightleftharpoons',
+    'sum', 'prod', 'int', 'oint', 'lim', 'infty', 'partial', 'nabla',
+    'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'varepsilon', 'zeta', 'eta', 'theta', 'vartheta',
+    'iota', 'kappa', 'lambda', 'mu', 'nu', 'xi', 'pi', 'rho', 'sigma', 'tau', 'upsilon', 'phi', 'varphi', 'chi', 'psi', 'omega',
+    'Delta', 'Theta', 'Lambda', 'Xi', 'Pi', 'Sigma', 'Upsilon', 'Phi', 'Psi', 'Omega',
+    'sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'ln', 'log', 'exp',
+    'vec', 'hat', 'bar', 'overline', 'underline', 'tilde', 'circ', 'degree',
+    'left', 'right', 'begin', 'end', 'aligned', 'array', 'cases', 'ce'
+  ].join('|');
+
+  const unescaped = protectedText.replace(
+    new RegExp(`\\\\\\\\(?=(?:${texCommands})\\b)`, 'g'),
+    '\\'
+  );
+
+  return unescaped.replace(/@@DISPLAY_MATH_(\d+)@@/g, (_, id) => blocks[Number(id)] || '');
+}
+
+function sanitizeMathBreaksOutsideCode(text = '') {
   const blocks = [];
   let out = String(text).replace(/\$\$[\s\S]*?\$\$/g, (m) => {
     const id = blocks.length;
     blocks.push(m);
-    return `@@MATHBLOCK${id}@@`;
+    return `@@DISPLAY_MATH_${id}@@`;
   });
 
-  // Escape unpaired single $ outside balanced $...$ spans
+  // Turn standalone $$\\$$ or $\\$ blocks into newlines
+  out = out
+    .replace(/\$\$\s*\\\\\s*\$\$/g, '\n')
+    .replace(/(?<!\$)\$\s*\\\\\s*\$(?!\$)/g, '\n')
+    // Remove trailing \\ right before closing $$ or inline $
+    .replace(/\\\\+(?=\s*\$\$)/g, '')
+    .replace(/\\\\+(?=\s*\$(?!\$))/g, '')
+    // Collapse standalone \\ lines outside math blocks
+    .replace(/^[ \t]*\\\\[ \t]*$/gm, '');
+
+  // Restore display math blocks, cleaning trailing stray backslashes right before $$
+  out = out.replace(/@@DISPLAY_MATH_(\d+)@@/g, (_, id) => {
+    const block = blocks[Number(id)] || '';
+    return block.replace(/\\+(?=\s*\$\$)/g, '');
+  });
+
+  // Clean stray backslashes at end of lines or right before closing braces outside code
+  out = out
+    .replace(/(^|[^\\])\\(?=[ \t]*(\r?\n|$))/gm, '$1')
+    .replace(/(\})\\(?=\s|$)/g, '$1')
+    .replace(/\\\s+(?=\r?\n|$)/g, '\n');
+
+  return out;
+}
+
+function escapeCurrencyDollars(text = '') {
+  // Protect valid $$...$$ display blocks
+  const blocks = [];
+  let out = String(text).replace(/\$\$[\s\S]*?\$\$/g, (m) => {
+    const id = blocks.length;
+    blocks.push(m);
+    return `@@DISPLAY_MATH_${id}@@`;
+  });
+
+  // Split around balanced inline $...$ spans (avoiding $$)
   const parts = out.split(/(\$(?!\$)[^$\n]+?\$(?!\$))/g);
   out = parts
-    .map((part, i) => {
-      if (i % 2 === 1) return part;
-      return part.replace(/(^|[^\\])\$(?=\s*(?:\\|[A-Za-z0-9(\[{])|$)/g, '$1\\$');
+    .map((part, idx) => {
+      if (idx % 2 === 1) {
+        // Inside inline math: clean accidental trailing \ before closing $ or }
+        return part
+          .replace(/\\+(?=\s*\$(?!\$))/g, '')
+          .replace(/\\+(?=\s*\})/g, '');
+      }
+      // Outside inline math: escape currency-like $ followed by digits (e.g., $50, $12.50)
+      // while leaving intentional math delimiters untouched.
+      return part.replace(/(^|[^\\])\$(?=\d+(?:[.,]\d+)?(?:\b|[^A-Za-z0-9_\\]))/g, '$1\\$');
     })
     .join('');
 
-  return out.replace(/@@MATHBLOCK(\d+)@@/g, (_, id) => blocks[Number(id)] || '');
-}
-
-function stripTrailingStrayBackslashes(text = '') {
-  return String(text)
-    // Remove an odd trailing "\" at the end of a line or entire string
-    // (keeps intentional double "\\" line breaks when paired)
-    .replace(/(^|[^\\])\\(?=[ \t]*(\r?\n|$))/gm, '$1')
-    // Remove a stray "\" immediately after closing braces/text before whitespace/end
-    .replace(/(\})\\(?=\s|$)/g, '$1')
-    // Fix "\ " at the very end of a math-like clause before a newline
-    .replace(/\\\s+(?=\r?\n|$)/g, '\n');
-}
-
-function cleanMathSpans(text = '') {
-  return String(text)
-    // Remove trailing "\" right before closing $$ or $
-    .replace(/\\+(?=\s*\$\$)/g, '')
-    .replace(/(?<!\\)\\(?=\s*\$(?!\$))/g, '')
-    // Collapse accidental trailing "\" before closing braces inside math
-    .replace(/\\+(?=\s*\})/g, '');
-}
-
-function sanitizeMathBreaks(text = '') {
-  return String(text)
-    // Turn standalone $$\\$$ or $\\$ blocks into normal newlines
-    .replace(/\$\$\s*\\\\\s*\$\$/g, '\n')
-    .replace(/(?<!\$)\$\s*\\\\\s*\$(?!\$)/g, '\n')
-    // Remove trailing "\\" right before closing $$ or inline $
-    .replace(/\\\\+(?=\s*\$\$)/g, '')
-    .replace(/\\\\+(?=\s*\$(?!\$))/g, '')
-    // Collapse standalone "\\" lines so remark-math does not parse them as broken TeX
-    .replace(/^[ \t]*\\\\[ \t]*$/gm, '');
+  return out.replace(/@@DISPLAY_MATH_(\d+)@@/g, (_, id) => blocks[Number(id)] || '');
 }
 
 function normalizeMathText(text = '') {
-  const cleanedRaw = stripTrailingStrayBackslashes(text);
+  if (text == null) return '';
 
-  const normalized = cleanedRaw
-    .replace(/\\\[([\s\S]*?)\\\]/g, (_, expr) => `\n$$\n${expr.trim()}\n$$\n`)
-    .replace(/\\\(([\s\S]*?)\\\)/g, (_, expr) => `$${expr.trim()}$`)
-    .replace(/\$\$([\s\S]*?)\$\$/g, (_, expr) => `\n$$\n${expr.trim()}\n$$\n`)
-    .replace(/\\\\([a-zA-Z]+)/g, '\\$1');
+  const base = String(text).replace(/\r\n/g, '\n');
+  const { text: protectedText, spans } = protectCode(base);
 
-  const spanCleaned = cleanMathSpans(normalized);
-  const dollarSafe = stripTrailingStrayBackslashes(escapeOrphanDollars(spanCleaned));
-  return sanitizeMathBreaks(dollarSafe);
+  // Only convert literal "\n" sequences if the text contains no real newlines
+  // (common in JSON-escaped strings) and isn't already Markdown.
+  const hasRealNewlines = protectedText.includes('\n');
+  const withNewlines = hasRealNewlines
+    ? protectedText
+    : protectedText.replace(/\\n/g, '\n');
+
+  let normalized = normalizeMathBlocks(withNewlines);
+  normalized = unescapeDoubleEscapedTexCommands(normalized);
+  normalized = sanitizeMathBreaksOutsideCode(normalized);
+  normalized = escapeCurrencyDollars(normalized);
+
+  return restoreCode(normalized, spans).trim();
 }
 
 export default function FormattedTutorMessage({ content }) {
@@ -91,16 +179,26 @@ export default function FormattedTutorMessage({ content }) {
           ul: ({ children }) => <ul className="list-disc pl-5 space-y-1">{children}</ul>,
           ol: ({ children }) => <ol className="list-decimal pl-5 space-y-1">{children}</ol>,
           p: ({ children }) => <p className="my-1">{children}</p>,
-          code: ({ inline, children, ...props }) =>
-            inline ? (
+          pre: ({ children }) => (
+            <pre className="p-2.5 rounded bg-slate-900 text-slate-100 text-xs overflow-x-auto my-2">
+              {children}
+            </pre>
+          ),
+          code: ({ className, children, ...props }) => {
+            const isBlock = Boolean(className && /language-/.test(className));
+            if (isBlock) {
+              return (
+                <code className={className} {...props}>
+                  {children}
+                </code>
+              );
+            }
+            return (
               <code className="px-1 py-0.5 rounded bg-slate-100 text-slate-900 text-xs" {...props}>
                 {children}
               </code>
-            ) : (
-              <pre className="p-2.5 rounded bg-slate-900 text-slate-100 text-xs overflow-x-auto my-2">
-                <code {...props}>{children}</code>
-              </pre>
-            )
+            );
+          }
         }}
       >
         {formatted}

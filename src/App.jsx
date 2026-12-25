@@ -301,9 +301,9 @@ function prepareMathContent(text = '') {
   out = out.replace(/\\(?:left|right)/g, '');
   out = out.replace(/(^|[\s{])text\{/g, '$1\\text{');
   // Repair $ nested inside TeX braces/commands and restore missing \ before text{...}
-  for (let i = 0; i < 3; i++) {
-    out = out.replace(/(\\(?:text|frac|dfrac|sqrt|mathrm|mathbf)\{[^{}\n]*?)\$([^{}\n]*?\})/g, '$1$2');
-    out = out.replace(/(\{[^}\n]*?)\$([^}\n]*?\})/g, '$1$2');
+	for (let i = 0; i < 3; i++) {
+		out = out.replace(/(\\(?:text|frac|dfrac|sqrt|mathrm|mathbf)\{[^{}\n]*?)\$\$([^{}\n]*?\})/g, '$1$$$2');
+		out = out.replace(/(\{[^}\n]*?)\$\$([^}\n]*?\})/g, '$1$$$2');
   }
 
 
@@ -318,20 +318,11 @@ function prepareMathContent(text = '') {
     .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ');
 
   // Fix orphan $$ at the end of scientific notation or powers (e.g. "6 × 10^{23}$$")
-  out = out.replace(
-    /([^\s$]+(?:\s*(?:×|\\times)\s*[^\s$]+)*\s*\^\s*\{[^}\n]+\})\s*\$\$(?![A-Za-z0-9$])/g,
-    (_, expr) => `$${expr.replace(/×/g, '\\times').replace(/\$/g, '').trim()}$`
+	out = out.replace(
+    /(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\${1,2}(?![A-Za-z0-9$])/g,
+    (_, expr) => `$${expr.replace(/×/g, '\\times').trim()}$`
   );
 
-// 1. Normalize A_r / M_r / E_k first
-//  out = out.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, '$1_{$2}');
-
-  // 2. Fix orphan $$ at the end of scientific notation or powers (e.g. "6 × 10^{23}$$")
-  out = out.replace(
-    /([^\s$]+(?:\s*(?:×|\\times)\s*[^\s$]+)*\s*\^\s*\{[^}\n]+\})\s*\$\$(?![A-Za-z0-9$])/g,
-    (_, expr) => `$${expr.replace(/×/g, '\\times').replace(/\$/g, '').trim()}$`
-  );
-  
 // 3. Wrap bare "= \frac..." only when not already inside a $$...$$ block
   out = out.replace(
     /(^|\n)([^\n$]*?)(=)\s*(\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^\n$]+)?)(?=\n|$)/g,
@@ -373,10 +364,10 @@ function prepareMathContent(text = '') {
   });
 	
   out = out.replace(/\{([^{}\n]*?\$[^{}\n]*?)\}/g, (_, inner) => `{${inner.replace(/\$/g, '')}}`);
-	const doubleDollarCount = (out.match(/\$\$/g) || []).length;
-	if (doubleDollarCount % 2 === 1) {
-		out = out.replace(/\$\$(?!.*\$\$)/, '');
-	}	
+	//const doubleDollarCount = (out.match(/\$\$/g) || []).length;
+	//if (doubleDollarCount % 2 === 1) {
+	//	out = out.replace(/\$\$(?!.*\$\$)/, '');
+	//}	
   const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
   const rendered = segments
     .map((seg) => {
@@ -400,6 +391,7 @@ function prepareMathContent(text = '') {
       }
 
       let s = formatChemistryText(seg)
+		.replace(/\\text\{([^{}]+)\}/g, '$1');
         .replace(/\\times\b/g, ' × ')
         .replace(/\\div\b/g, ' ÷ ')
         .replace(/\\pm\b/g, ' ± ')
@@ -438,9 +430,6 @@ function prepareMathContent(text = '') {
       s = s.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, (_, sym, sub) =>
         stashMath(`$${sym}_{${sub}}$`)
       );
-	  s = s.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, (_, sym, sub) =>
-        stashMath(`$${sym}_{${sub}}$`)
-      );
       s = s.replace(/\b([A-Z])_\{([a-z0-9]{1,2})\}/g, (_, sym, sub) =>
         stashMath(`$${sym}_{${sub}}$`)
       );
@@ -454,7 +443,8 @@ function prepareMathContent(text = '') {
     .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
     .replace(/°\s*°C/g, '°C')
 	.replace(/\n{3,}/g, '\n\n')
-    .replace(/(\{[^}\n]+\})\$(?![A-Za-z0-9$])/g, '$1')
+    //.replace(/(\{[^}\n]+\})\$(?![A-Za-z0-9$])/g, '$1')
+	.replace(/(\{[^}\n]+\}|\S)\s*\$(?=\s*$)/gm, '$1')
     .trim();
 }
  
@@ -477,7 +467,7 @@ function cleanQuizText(val = '') {
     .replace(/\b60\s+∈\s+the\b/g, '60 in the');
 
   return chemText
-    .replace(/\$\$([\s\S]*?)\$\$/g, '($1)')
+    .replace(/\$\$([\s\S]*?)\$\$/g, (_, inner) => `(${inner.replace(/\\text\{([^{}]+)\}/g, '$1').trim()})`)
     .replace(/\\(?:left|right)/g, '')
     .replace(/\\d?frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
     .replace(/\\sqrt\[([^\]]+)\]\{([^}]+)\}/g, '$1√($2)')

@@ -215,7 +215,7 @@ function formatChemistryText(text = '') {
     //.replace(/\bcm\s*\^\s*\{?\s*3\s*\}?\b|\bcm3\b/gi, 'cm³');
 	.replace(/\bcm\s*\^\s*\{?\s*3\s*\}?\b/gi, 'cm³')
 	.replace(/\bdm\s*\^\s*\{?\s*3\s*\}?\b/gi, 'dm³')
-	.replace(/\bm\s*\^\s*\{?\s*3\s*\}?\b/g, 'm³')
+	.replace(/\bm\s*\^\s*\{?\s*3\s*\}?\b/g, 'm³');
 
   // Polyatomic & monatomic ions (handle ^2-, ^3+, 2+, - before plain formulas)
   const ionReplacements = [
@@ -377,6 +377,7 @@ function prepareMathContent(text = '') {
           .slice(2, -2)
           .replace(/\$/g, '')
           .replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1')
+		  .replace(/\\+$/g, '')
           .trim();
         return `\n\n$$${inner}$$\n\n`;
       }
@@ -385,10 +386,10 @@ function prepareMathContent(text = '') {
           .slice(1, -1)
           .replace(/\$/g, '')
           .replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1')
+		  .replace(/\\+$/g, '')
           .trim();
         return `$${inner}$`;
-      }
-
+   }   	  	  	  
       let s = formatChemistryText(seg)
         .replace(/\\text\{([^{}]+)\}/g, '$1')
         .replace(/\\times\b/g, ' × ')
@@ -453,6 +454,7 @@ function prepareMathContent(text = '') {
       const cleanTail = String(tail)
         .replace(/×/g, '\\times')
         .replace(/·/g, '\\cdot')
+		.replace(/\\+$/g, '')
         .replace(/\s+/g, ' ')
         .trim();
       return `\n\n$$${lhs.trim()} \\frac{${cleanNum}}{${cleanDen}}${cleanTail ? ` ${cleanTail}` : ''}$$\n\n`;
@@ -470,6 +472,7 @@ function prepareMathContent(text = '') {
 				/(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\${1,2}(?![A-Za-z0-9$])/g,
 				(_, expr) => `$${expr.replace(/×/g, '\\times').trim()}$`
     )
+	.replace(/\\+(?=\$)/g, '')
     .trim();
 }
 function cleanQuizText(val = '') {

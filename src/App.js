@@ -1947,7 +1947,6 @@ export default function App() {
                     </div>
 
                     <h2 className="text-xl font-bold text-slate-950 leading-snug">
-                      //<FormattedTutorMessage content={prepareMathContent(selectedLesson.Lesson_Title)} />
 					  <FormattedTutorMessage content={selectedLesson.Lesson_Title} />
                     </h2>
 
@@ -1994,7 +1993,6 @@ export default function App() {
                           {currentGuidedStep.badge} · {currentGuidedStep.sublabel}
                         </p>
                         <h3 className="text-lg font-bold text-slate-950">
-                          //<FormattedTutorMessage content={prepareMathContent(currentGuidedStep.heading)} />
 						  <FormattedTutorMessage content={currentGuidedStep.heading} />
                         </h3>
                         <p className="text-xs font-semibold text-slate-500">
@@ -2007,16 +2005,14 @@ export default function App() {
                           <span className="block text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
                             {currentGuidedStep.highlightLabel || 'KEY CONCEPT'}
                           </span>
-                          <div className="text-sm font-semibold text-slate-900 leading-relaxed">
-                           // <FormattedTutorMessage content={prepareMathContent(currentGuidedStep.highlightText)} />
+                          <div className="text-sm font-semibold text-slate-900 leading-relaxed">                       
 						   <FormattedTutorMessage content={currentGuidedStep.highlightText} />
                           </div>
                         </div>
                       )}
 
                       {currentGuidedStep.body && (
-                        <div className="text-[15px] text-slate-800 leading-loose">
-                         // <FormattedTutorMessage content={prepareMathContent(currentGuidedStep.body)} />
+                        <div className="text-[15px] text-slate-800 leading-loose">                     
 						 <FormattedTutorMessage content={currentGuidedStep.body} /> 
                         </div>
                       )}
@@ -2050,7 +2046,6 @@ export default function App() {
                           </div>
                           {currentGuidedStep.imageCaption && (
 							<figcaption className="text-xs text-slate-500">
-								//<FormattedTutorMessage content={prepareMathContent(currentGuidedStep.imageCaption)} />
 								<FormattedTutorMessage content={currentGuidedStep.imageCaption} />
 							</figcaption>
                           )}

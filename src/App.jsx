@@ -1096,7 +1096,6 @@ export default function App() {
 			...prev,
 			{ role: 'assistant', text: `Connection error while contacting AI Tutor.${detail}` }
 		]);
-	}
     } finally {
       setTutorLoading(false);
     }

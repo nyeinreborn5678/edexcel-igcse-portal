@@ -322,10 +322,12 @@ function prepareMathContent(text = '') {
     /([^\s$]+(?:\s*(?:×|\\times)\s*[^\s$]+)*\s*\^\s*\{[^}\n]+\})\s*\$\$(?![A-Za-z0-9$])/g,
     (_, expr) => `$${expr.replace(/×/g, '\\times').replace(/\$/g, '').trim()}$`
   );
-
-  // Fix un-delimited "=" + \frac ... (\times 100) even across newlines
+ // Normalize chemistry/physics symbols like A_r, M_r inside LaTeX/math spans
+  out = out.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, '$1_{$2}');
+  
+  // Only wrap bare "= \frac..." if it isn't already inside $$...$$
   out = out.replace(
-    /(=)\s*(\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^\n$]+)?)/g,
+    /(?<!\$\$[^\n]*)(=)\s*(\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^\n$]+)?)/g,
     (_, eq, expr) => {
       const cleanExpr = expr
         .replace(/×/g, '\\times')
@@ -336,7 +338,7 @@ function prepareMathContent(text = '') {
       return `${eq} $${cleanExpr}$`;
     }
   );
-
+  
   // Wrap bare "\text{...} = $...$" or "\text{...} = \frac{...}" lines
   out = out.replace(
     /(^|\n)(\\text\{[^}\n]+\}\s*=\s*\$?[^$\n]+\$?)(?=\n|$)/g,

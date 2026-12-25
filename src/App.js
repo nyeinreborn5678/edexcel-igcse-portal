@@ -305,10 +305,12 @@ function prepareMathContent(text = '') {
 		out = out.replace(/(\\(?:text|frac|dfrac|sqrt|mathrm|mathbf)\{[^{}\n]*?)\$\$([^{}\n]*?\})/g, '$1$$$2');
 		out = out.replace(/(\{[^}\n]*?)\$\$([^}\n]*?\})/g, '$1$$$2');
   }
-	// Remove stray $ between "=" and \frac / \dfrac
-	out = out.replace(/(=\s*)\$(?=\\d?frac\b)/g, '$1');
+	
+	// Remove stray $ between "=" and \frac / \dfrac (or before \frac inside prose)
+  out = out.replace(/(=\s*)\$(?=\\d?frac\b)/g, '$1');
+  out = out.replace(/\$(?=\\d?frac\b)/g, '');
 
-  // Normalize squashed degree/Celsius, glued arrows, and bare \text{C}
+   // Normalize squashed degree/Celsius, glued arrows, and bare \text{C}
   out = out
     .replace(/(\d+)\s*°?\s*Cand\s*boils\s*at\s*(\d+)\s*°?\s*(?:\\text\{C\}|C)?/gi, '$1°C and boils at $2°C')
     .replace(/(\d+)\s*°?\s*Cand\s*(\d+)\s*°?\s*(?:\\text\{C\}|C)?/gi, '$1°C and $2°C')
@@ -316,24 +318,19 @@ function prepareMathContent(text = '') {
     .replace(/\\circ\s*\\?text\{?C\}?/g, '°C')
     .replace(/\\text\{C\}/g, '°C')
     .replace(/\^\s*\{\s*\\circ\s*\}/g, '°')
-	.replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ');
-	out = out.replace(/\$(?=\s*(?:=|≈|→))/g, '');
+    .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ');
+  out = out.replace(/\$(?=\s*(?:=|≈|→))/g, '');
 
-  // Fix orphan $$ at the end of scientific notation or powers (e.g. "6 × 10^{23}$$")
-	out = out.replace(
+  // Fix orphan $$ / $ at the end of scientific notation (e.g. "6 × 10^{23}$$")
+  out = out.replace(
     /(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\${1,2}(?![A-Za-z0-9$])/g,
     (_, expr) => `$${expr.replace(/×/g, '\\times').trim()}$`
   );
 
-// 3. Wrap bare "= \frac..." only when not already inside a $$...$$ block
-	out = out.replace(
-    /([A-Za-z0-9)\]}]\s*=)\s*(\\d?frac\{[^{}\n]+(?:\{[^{}\n]*\}[^{}\n]*)*\}\{[^{}\n]+(?:\{[^{}\n]*\}[^{}\n]*)*\})/g,
-    (_, lhs, frac) => `${lhs} $${frac}$`
-  );
-
-  // Wrap nested-brace equations like "Percentage by mass = \frac{\text{Total } A_r ...}{...}"
+  // Wrap word-LHS / nested-brace equations like "Number of moles = \frac{mass}{M_{r}}"
+  // and "Percentage yield = \frac{\text{Actual yield}}{\text{Theoretical yield}} × 100"
   out = out.replace(
-    /(^|\n)([^\n$]*?=\s*\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^\n$]+)?)(?=\n|$)/g,
+    /(^|\n)([A-Za-z][A-Za-z0-9 _()-]{1,45}?\s*=\s*\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^\n$]+)?)(?=\n|$)/g,
     (match, lead, eqExpr) => {
       if (match.includes('$$')) return match;
       const cleanExpr = eqExpr
@@ -346,19 +343,13 @@ function prepareMathContent(text = '') {
     }
   );
 
-// Wrap bare "\text{...} = \frac{...}{...}" (including nested {M_{r}} or M_r)
+ // Wrap bare "= \frac..." only when not already inside a $$...$$ block
   out = out.replace(
-    /(^|\n)([^\n$]*\\text\{[^}\n]+\}\s*=\s*\\d?frac\{[^{}\n]*(?:\{[^{}\n]*\}[^{}\n]*)*\}\{[^{}\n]*(?:\{[^{}\n]*\}[^{}\n]*)*\})(?=\n|$)/g,
-    (_, lead, eqExpr) => `${lead}$$${eqExpr.replace(/\$/g, '').trim()}$$`
+    /([A-Za-z0-9)\]}]\s*=)\s*(\\d?frac\{[^{}\n]+(?:\{[^{}\n]*\}[^{}\n]*)*\}\{[^{}\n]+(?:\{[^{}\n]*\}[^{}\n]*)*\})/g,
+    (_, lhs, frac) => `${lhs} $${frac}$`
   );
 
-  // Fix scientific notation left with a trailing single $ (e.g. "6 × 10^{23}$")
-  out = out.replace(
-    /(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\$(?![A-Za-z0-9$])/g,
-    (_, expr) => `$${expr.replace(/×/g, '\\times')}$`
-  );
-
-  // Unwrap prose-only $...$ spans so KaTeX doesn't squash spaces
+   // Unwrap prose-only $...$ spans so KaTeX doesn't squash spaces
   out = out.replace(/(?<!\$)\$([^$\n]+?)\$(?!\$)/g, (match, inner) => {
     const hasProseWords = /\b(?:and|or|at|in|of|the|to|for|with|boils|melts|respectively|is|are|forms|closer)\b/i.test(inner);
     const hasMathCmd = /\\(?:frac|sqrt|sum|int|prod|vec|overline|underline|text|mathbf|mathrm|times|cdot|pm|approx)\b/.test(inner);
@@ -370,12 +361,9 @@ function prepareMathContent(text = '') {
     }
     return match;
   });
-	
+
   out = out.replace(/\{([^{}\n]*?\$[^{}\n]*?)\}/g, (_, inner) => `{${inner.replace(/\$/g, '')}}`);
-	//const doubleDollarCount = (out.match(/\$\$/g) || []).length;
-	//if (doubleDollarCount % 2 === 1) {
-	//	out = out.replace(/\$\$(?!.*\$\$)/, '');
-	//}	
+
   const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
   const rendered = segments
     .map((seg) => {
@@ -399,7 +387,7 @@ function prepareMathContent(text = '') {
       }
 
       let s = formatChemistryText(seg)
-		.replace(/\\text\{([^{}]+)\}/g, '$1')
+        .replace(/\\text\{([^{}]+)\}/g, '$1')
         .replace(/\\times\b/g, ' × ')
         .replace(/\\div\b/g, ' ÷ ')
         .replace(/\\pm\b/g, ' ± ')
@@ -434,7 +422,6 @@ function prepareMathContent(text = '') {
       s = s.replace(/\bsqrt\(([^)]+)\)/gi, (_, inner) =>
         stashMath(`$\\sqrt{${inner.replace(/\$/g, '').trim()}}$`)
       );
-      // Format chemistry/physics symbols like A_r, M_r, E_k outside math spans
       s = s.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, (_, sym, sub) =>
         stashMath(`$${sym}_{${sub}}$`)
       );
@@ -450,13 +437,15 @@ function prepareMathContent(text = '') {
     .replace(/@@CURR(\d+)@@/g, (_, idx) => currencyTokens[Number(idx)] || '')
     .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
     .replace(/°\s*°C/g, '°C')
-	.replace(/\n{3,}/g, '\n\n')
-	.replace(/(\})\$(?![A-Za-z0-9$])/g, '$1')
-	.replace(/(\{[^}\n]+\}|\S)\s*\$(?=\s*$)/gm, '$1')
-	.replace(/(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\${1,2}(?![A-Za-z0-9$])/g, '$$$1$$')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/(\})\$(?![A-Za-z0-9$])/g, '$1')
+    .replace(/(\{[^}\n]+\}|\S)\s*\$(?=\s*$)/gm, '$1')
+    .replace(
+      /(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\${1,2}(?![A-Za-z0-9$])/g,
+      (_, expr) => `$${expr.replace(/×/g, '\\times').trim()}$`
+    )
     .trim();
-}
- 
+ }
 function cleanQuizText(val = '') {
   const cleaned = restoreSheetFractionDates(val)
     .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')

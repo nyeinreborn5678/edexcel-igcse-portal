@@ -346,14 +346,17 @@ function prepareMathContent(text = '') {
       return `${lead}${beforeEq}${eq} $${cleanExpr}$`;
     }
   );
-  
-  // Wrap bare "\text{...} = $...$" or "\text{...} = \frac{...}" lines
+
+// Wrap bare "\text{...} = \frac{...}{...}" (including nested {M_{r}} or M_r)
   out = out.replace(
-    /(^|\n)(\\text\{[^}\n]+\}\s*=\s*\$?[^$\n]+\$?)(?=\n|$)/g,
-    (_, lead, eqExpr) => {
-      const stripped = eqExpr.replace(/\$/g, '').trim();
-      return `${lead}$$${stripped}$$`;
-    }
+    /(^|\n)([^\n$]*\\text\{[^}\n]+\}\s*=\s*\\d?frac\{[^{}\n]*(?:\{[^{}\n]*\}[^{}\n]*)*\}\{[^{}\n]*(?:\{[^{}\n]*\}[^{}\n]*)*\})(?=\n|$)/g,
+    (_, lead, eqExpr) => `${lead}$$${eqExpr.replace(/\$/g, '').trim()}$$`
+  );
+
+  // Fix scientific notation left with a trailing single $ (e.g. "6 × 10^{23}$")
+  out = out.replace(
+    /(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\$(?![A-Za-z0-9$])/g,
+    (_, expr) => `$${expr.replace(/×/g, '\\times')}$`
   );
 
   // Unwrap prose-only $...$ spans so KaTeX doesn't squash spaces
@@ -435,8 +438,13 @@ function prepareMathContent(text = '') {
       s = s.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, (_, sym, sub) =>
         stashMath(`$${sym}_{${sub}}$`)
       );
+	  s = s.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, (_, sym, sub) =>
+        stashMath(`$${sym}_{${sub}}$`)
+      );
+      s = s.replace(/\b([A-Z])_\{([a-z0-9]{1,2})\}/g, (_, sym, sub) =>
+        stashMath(`$${sym}_{${sub}}$`)
+      );
       s = s.replace(/@@MATH(\d+)@@/g, (_, idx) => mathTokens[Number(idx)] || '');
-
       return s;
     })
     .join('');
@@ -445,8 +453,8 @@ function prepareMathContent(text = '') {
     .replace(/@@CURR(\d+)@@/g, (_, idx) => currencyTokens[Number(idx)] || '')
     .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
     .replace(/°\s*°C/g, '°C')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/(\{[^}\n]+\})\$\$/g, '$1$')
+	.replace(/\n{3,}/g, '\n\n')
+    .replace(/(\{[^}\n]+\})\$(?![A-Za-z0-9$])/g, '$1')
     .trim();
 }
  

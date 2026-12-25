@@ -2,12 +2,35 @@ import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 
+function escapeOrphanDollars(text = '') {
+  // Protect valid $$...$$ blocks first
+  const blocks = [];
+  let out = String(text).replace(/\$\$[\s\S]*?\$\$/g, (m) => {
+    const id = blocks.length;
+    blocks.push(m);
+    return `@@MATHBLOCK${id}@@`;
+  });
+
+  // Escape unpaired single $ (e.g. "Percentage yield= $\frac{...}")
+  const parts = out.split(/(\$(?!\$)[^$\n]+?\$(?!\$))/g);
+  out = parts
+    .map((part, i) => {
+      if (i % 2 === 1) return part; // balanced $...$ span
+      return part.replace(/(^|[^\\])\$(?=\s*(?:\\|[A-Za-z0-9(\[{])|$)/g, '$1\\$');
+    })
+    .join('');
+
+  return out.replace(/@@MATHBLOCK(\d+)@@/g, (_, id) => blocks[Number(id)] || '');
+}
+
 function normalizeMathText(text = '') {
-  return String(text)
+  const normalized = String(text)
     .replace(/\\\[([\s\S]*?)\\\]/g, (_, expr) => `\n$$\n${expr.trim()}\n$$\n`)
     .replace(/\\\(([\s\S]*?)\\\)/g, (_, expr) => `$${expr.trim()}$`)
     .replace(/\$\$([\s\S]*?)\$\$/g, (_, expr) => `\n$$\n${expr.trim()}\n$$\n`)
     .replace(/\\\\([a-zA-Z]+)/g, '\\$1');
+
+  return escapeOrphanDollars(normalized);
 }
 
 export default function FormattedTutorMessage({ content }) {

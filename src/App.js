@@ -324,7 +324,7 @@ function prepareMathContent(text = '') {
   );
 
 // 1. Normalize A_r / M_r / E_k first
-  out = out.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, '$1_{$2}');
+//  out = out.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, '$1_{$2}');
 
   // 2. Fix orphan $$ at the end of scientific notation or powers (e.g. "6 × 10^{23}$$")
   out = out.replace(

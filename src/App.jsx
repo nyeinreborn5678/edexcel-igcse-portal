@@ -391,7 +391,7 @@ function prepareMathContent(text = '') {
       }
 
       let s = formatChemistryText(seg)
-		.replace(/\\text\{([^{}]+)\}/g, '$1');
+		.replace(/\\text\{([^{}]+)\}/g, '$1')
         .replace(/\\times\b/g, ' × ')
         .replace(/\\div\b/g, ' ÷ ')
         .replace(/\\pm\b/g, ' ± ')

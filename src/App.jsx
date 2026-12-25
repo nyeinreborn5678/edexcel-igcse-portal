@@ -312,7 +312,7 @@ function prepareMathContent(text = '') {
 	// Remove stray $ between "=" and \frac / \dfrac (or before \frac inside prose)
   out = out.replace(/(=\s*)\$(?=\\d?frac\b)/g, '$1');
   out = out.replace(/\$(?=\\d?frac\b)/g, '');
-
+  out = out.replace(/\\+(?=\$)/g, '');
    // Normalize squashed degree/Celsius, glued arrows, and bare \text{C}
   out = out
     .replace(/(\d+)\s*°?\s*Cand\s*boils\s*at\s*(\d+)\s*°?\s*(?:\\text\{C\}|C)?/gi, '$1°C and boils at $2°C')
@@ -414,10 +414,13 @@ function prepareMathContent(text = '') {
           .replace(/\$/g, '')
           .trim();
 
-      s = s.replace(
-        /\\frac\{([^{}]+)\}\{([^{}]+)\}/g,
-        (_, num, den) => stashMath(`$\\frac{${num.replace(/\$/g, '').trim()}}{${den.replace(/\$/g, '').trim()}}$`)
-      );
+	const fracNestedRe =
+    /\\d?frac\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
+	  s = s.replace(
+				fracNestedRe,
+				(_, num, den) =>
+		stashMath(`$\\frac{${num.replace(/\$/g, '').trim()}}{${den.replace(/\$/g, '').trim()}}$`)
+	  );
       s = s.replace(
         /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
         (_, base, exp) => stashMath(`$${base}^{${unwrapExp(exp)}}$`)

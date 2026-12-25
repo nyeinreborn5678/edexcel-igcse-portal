@@ -305,7 +305,8 @@ function prepareMathContent(text = '') {
 		out = out.replace(/(\\(?:text|frac|dfrac|sqrt|mathrm|mathbf)\{[^{}\n]*?)\$\$([^{}\n]*?\})/g, '$1$$$2');
 		out = out.replace(/(\{[^}\n]*?)\$\$([^}\n]*?\})/g, '$1$$$2');
   }
-
+	// Remove stray $ between "=" and \frac / \dfrac
+	out = out.replace(/(=\s*)\$(?=\\d?frac\b)/g, '$1');
 
   // Normalize squashed degree/Celsius, glued arrows, and bare \text{C}
   out = out
@@ -452,6 +453,7 @@ function prepareMathContent(text = '') {
 	.replace(/\n{3,}/g, '\n\n')
 	.replace(/(\})\$(?![A-Za-z0-9$])/g, '$1')
 	.replace(/(\{[^}\n]+\}|\S)\s*\$(?=\s*$)/gm, '$1')
+	.replace(/(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\${1,2}(?![A-Za-z0-9$])/g, '$$$1$$')
     .trim();
 }
  

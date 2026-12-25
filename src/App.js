@@ -315,7 +315,8 @@ function prepareMathContent(text = '') {
     .replace(/\\circ\s*\\?text\{?C\}?/g, '°C')
     .replace(/\\text\{C\}/g, '°C')
     .replace(/\^\s*\{\s*\\circ\s*\}/g, '°')
-    .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ');
+	.replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ');
+	out = out.replace(/\$(?=\s*(?:=|≈|→))/g, '');
 
   // Fix orphan $$ at the end of scientific notation or powers (e.g. "6 × 10^{23}$$")
 	out = out.replace(
@@ -324,17 +325,23 @@ function prepareMathContent(text = '') {
   );
 
 // 3. Wrap bare "= \frac..." only when not already inside a $$...$$ block
+	out = out.replace(
+    /([A-Za-z0-9)\]}]\s*=)\s*(\\d?frac\{[^{}\n]+(?:\{[^{}\n]*\}[^{}\n]*)*\}\{[^{}\n]+(?:\{[^{}\n]*\}[^{}\n]*)*\})/g,
+    (_, lhs, frac) => `${lhs} $${frac}$`
+  );
+
+  // Wrap nested-brace equations like "Percentage by mass = \frac{\text{Total } A_r ...}{...}"
   out = out.replace(
-    /(^|\n)([^\n$]*?)(=)\s*(\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^\n$]+)?)(?=\n|$)/g,
-    (match, lead, beforeEq, eq, expr) => {
+    /(^|\n)([^\n$]*?=\s*\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^\n$]+)?)(?=\n|$)/g,
+    (match, lead, eqExpr) => {
       if (match.includes('$$')) return match;
-      const cleanExpr = expr
+      const cleanExpr = eqExpr
         .replace(/×/g, '\\times')
         .replace(/·/g, '\\cdot')
         .replace(/\$/g, '')
         .replace(/\s*\n+\s*/g, ' ')
         .trim();
-      return `${lead}${beforeEq}${eq} $${cleanExpr}$`;
+      return `${lead}$$${cleanExpr}$$`;
     }
   );
 

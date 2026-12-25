@@ -322,20 +322,28 @@ function prepareMathContent(text = '') {
     /([^\s$]+(?:\s*(?:×|\\times)\s*[^\s$]+)*\s*\^\s*\{[^}\n]+\})\s*\$\$(?![A-Za-z0-9$])/g,
     (_, expr) => `$${expr.replace(/×/g, '\\times').replace(/\$/g, '').trim()}$`
   );
- // Normalize chemistry/physics symbols like A_r, M_r inside LaTeX/math spans
+
+// 1. Normalize A_r / M_r / E_k first
   out = out.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, '$1_{$2}');
-  
-  // Only wrap bare "= \frac..." if it isn't already inside $$...$$
+
+  // 2. Fix orphan $$ at the end of scientific notation or powers (e.g. "6 × 10^{23}$$")
   out = out.replace(
-    /(?<!\$\$[^\n]*)(=)\s*(\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^\n$]+)?)/g,
-    (_, eq, expr) => {
+    /([^\s$]+(?:\s*(?:×|\\times)\s*[^\s$]+)*\s*\^\s*\{[^}\n]+\})\s*\$\$(?![A-Za-z0-9$])/g,
+    (_, expr) => `$${expr.replace(/×/g, '\\times').replace(/\$/g, '').trim()}$`
+  );
+  
+// 3. Wrap bare "= \frac..." only when not already inside a $$...$$ block
+  out = out.replace(
+    /(^|\n)([^\n$]*?)(=)\s*(\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^\n$]+)?)(?=\n|$)/g,
+    (match, lead, beforeEq, eq, expr) => {
+      if (match.includes('$$')) return match;
       const cleanExpr = expr
         .replace(/×/g, '\\times')
         .replace(/·/g, '\\cdot')
         .replace(/\$/g, '')
         .replace(/\s*\n+\s*/g, ' ')
         .trim();
-      return `${eq} $${cleanExpr}$`;
+      return `${lead}${beforeEq}${eq} $${cleanExpr}$`;
     }
   );
   

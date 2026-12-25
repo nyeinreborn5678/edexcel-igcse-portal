@@ -446,6 +446,8 @@ function prepareMathContent(text = '') {
     .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
     .replace(/°\s*°C/g, '°C')
     .replace(/\n{3,}/g, '\n\n')
+    .replace(/(\{[^}\n]+\})\$\$/g, '$1$')
+    .trim();
     .trim();
 }
  

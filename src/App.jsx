@@ -211,8 +211,11 @@ function formatChemistryText(text = '') {
     .replace(/\bdm\s*\^\s*\{?\s*-3\s*\}?\b|\bdm-3\b/gi, 'dm⁻³')
     .replace(/\bcm\s*\^\s*\{?\s*-3\s*\}?\b|\bcm-3\b/gi, 'cm⁻³')
     .replace(/\bmol\s*\^\s*\{?\s*-1\s*\}?\b|\bmol-1\b/gi, 'mol⁻¹')
-    .replace(/\bdm\s*\^\s*\{?\s*3\s*\}?\b|\bdm3\b/gi, 'dm³')
-    .replace(/\bcm\s*\^\s*\{?\s*3\s*\}?\b|\bcm3\b/gi, 'cm³');
+    //.replace(/\bdm\s*\^\s*\{?\s*3\s*\}?\b|\bdm3\b/gi, 'dm³')
+    //.replace(/\bcm\s*\^\s*\{?\s*3\s*\}?\b|\bcm3\b/gi, 'cm³');
+	.replace(/\bcm\s*\^\s*\{?\s*3\s*\}?\b/gi, 'cm³')
+	.replace(/\bdm\s*\^\s*\{?\s*3\s*\}?\b/gi, 'dm³')
+	.replace(/\bm\s*\^\s*\{?\s*3\s*\}?\b/g, 'm³')
 
   // Polyatomic & monatomic ions (handle ^2-, ^3+, 2+, - before plain formulas)
   const ionReplacements = [
@@ -433,19 +436,38 @@ function prepareMathContent(text = '') {
     })
     .join('');
 
-  return rendered
-    .replace(/@@CURR(\d+)@@/g, (_, idx) => currencyTokens[Number(idx)] || '')
-    .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
-    .replace(/°\s*°C/g, '°C')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/(\})\$(?![A-Za-z0-9$])/g, '$1')
-    .replace(/(\{[^}\n]+\}|\S)\s*\$(?=\s*$)/gm, '$1')
-    .replace(
-      /(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\${1,2}(?![A-Za-z0-9$])/g,
-      (_, expr) => `$${expr.replace(/×/g, '\\times').trim()}$`
+	// Last-resort guard: repair any remaining raw \frac with nested braces/newlines
+  const repaired = rendered.replace(
+    /([A-Za-z][A-Za-z0-9 _()-]{1,50}\s*=\s*)\$?\\d?frac\s*\{([\s\S]*?)\}\s*\{([\s\S]*?)\}(\s*(?:×|\\times|·|\\cdot)?\s*[^\n$]+)?/g,
+    (_, lhs, num, den, tail = '') => {
+      const cleanNum = String(num).replace(/\$/g, '').replace(/\s+/g, ' ').trim();
+      const cleanDen = String(den)
+        .replace(/\$/g, '')
+        .replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, '$1_{$2}')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const cleanTail = String(tail)
+        .replace(/×/g, '\\times')
+        .replace(/·/g, '\\cdot')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return `\n\n$$${lhs.trim()} \\frac{${cleanNum}}{${cleanDen}}${cleanTail ? ` ${cleanTail}` : ''}$$\n\n`;
+    }
+  );
+
+	return repaired
+		.replace(/@@CURR(\d+)@@/g, (_, idx) => currencyTokens[Number(idx)] || '')
+		.replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
+		.replace(/°\s*°C/g, '°C')
+		.replace(/\n{3,}/g, '\n\n')
+		.replace(/(\})\$(?![A-Za-z0-9$])/g, '$1')
+		.replace(/(\{[^}\n]+\}|\S)\s*\$(?=\s*$)/gm, '$1')
+		.replace(
+				/(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\${1,2}(?![A-Za-z0-9$])/g,
+				(_, expr) => `$${expr.replace(/×/g, '\\times').trim()}$`
     )
     .trim();
- }
+}
 function cleanQuizText(val = '') {
   const cleaned = restoreSheetFractionDates(val)
     .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')

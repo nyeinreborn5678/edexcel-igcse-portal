@@ -43,6 +43,18 @@ function cleanMathSpans(text = '') {
     .replace(/\\+(?=\s*\})/g, '');
 }
 
+function sanitizeMathBreaks(text = '') {
+  return String(text)
+    // Turn standalone $$\\$$ or $\\$ blocks into normal newlines
+    .replace(/\$\$\s*\\\\\s*\$\$/g, '\n')
+    .replace(/(?<!\$)\$\s*\\\\\s*\$(?!\$)/g, '\n')
+    // Remove trailing "\\" right before closing $$ or inline $
+    .replace(/\\\\+(?=\s*\$\$)/g, '')
+    .replace(/\\\\+(?=\s*\$(?!\$))/g, '')
+    // Collapse standalone "\\" lines so remark-math does not parse them as broken TeX
+    .replace(/^[ \t]*\\\\[ \t]*$/gm, '');
+}
+
 function normalizeMathText(text = '') {
   const cleanedRaw = stripTrailingStrayBackslashes(text);
 
@@ -53,7 +65,8 @@ function normalizeMathText(text = '') {
     .replace(/\\\\([a-zA-Z]+)/g, '\\$1');
 
   const spanCleaned = cleanMathSpans(normalized);
-  return stripTrailingStrayBackslashes(escapeOrphanDollars(spanCleaned));
+  const dollarSafe = stripTrailingStrayBackslashes(escapeOrphanDollars(spanCleaned));
+  return sanitizeMathBreaks(dollarSafe);
 }
 
 export default function FormattedTutorMessage({ content }) {

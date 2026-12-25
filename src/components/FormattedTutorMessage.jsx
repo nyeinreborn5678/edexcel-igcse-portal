@@ -41,8 +41,37 @@ function normalizeMathBlocks(text = '') {
     .replace(/\\\[([\s\S]*?)\\\]/g, (_, expr) => `\n$$\n${expr.trim()}\n$$\n`)
     // Convert \(...\) into inline math $...$
     .replace(/\\\(([\s\S]*?)\\\)/g, (_, expr) => `$${expr.trim()}$`)
+    // Repair common malformed inline/display pairs from extracted sheets
+    // e.g. "$n = \frac{volume}{1000} × $concentration$$" -> "$n = \frac{volume}{1000} \times concentration$"
+    .replace(/\$(?!\$)([^\n$]+?)\s*×\s*\$([^\n$]+?)\$\$/g, (_, a, b) => `$${a.trim()} \\times ${b.trim()}$`)
+    // Repair mixed "$...$$" or "$$...$" on a single line into balanced "$...$"
+    .replace(/(?<!\$)\$(?!\$)([^$\n]+?)\$\$/g, (_, expr) => `$${expr.trim()}$`)
+    .replace(/\$\$([^$\n]+?)(?<!\$)\$(?!\$)/g, (_, expr) => `$${expr.trim()}$`)
     // Collapse 3+ consecutive $ into $$
     .replace(/\${3,}/g, '$$');
+}
+
+function repairChemistryAndUnits(text = '') {
+  let out = String(text);
+
+  // Repair broken arrow syntax like "\right →" or "\right ->" -> "\rightarrow"
+  out = out.replace(/\\right\s*(?:→|->)/g, '\\rightarrow');
+  // Repair lone "\right" not followed by a valid delimiter/command
+  out = out.replace(/\\right(?![a-zA-Z()\[\]{}.|\\])/g, '\\rightarrow');
+
+  // Inside math spans, normalize Unicode superscripts, arrows, and multiplication signs
+  out = out.replace(/(\$\$[\s\S]*?\$\$|\$(?!\$)[^$\n]+?\$(?!\$))/g, (mathSpan) => {
+    return mathSpan
+      .replace(/×/g, ' \\times ')
+      .replace(/→/g, ' \\rightarrow ')
+      .replace(/³+/g, '^3')
+      .replace(/²+/g, '^2')
+      // Add clean spacing between number and units if jammed together (e.g. 0.080mol/dm^3)
+      .replace(/(\d)(mol\/dm\^3)/gi, '$1\\text{ $2}')
+      .replace(/(\d)(cm\^3|dm\^3|m\^3)/gi, '$1\\text{ $2}');
+  });
+
+  return out;
 }
 
 function unescapeDoubleEscapedTexCommands(text = '') {
@@ -128,8 +157,11 @@ function escapeCurrencyDollars(text = '') {
           .replace(/\\+(?=\s*\})/g, '');
       }
       // Outside inline math: escape currency-like $ followed by digits (e.g., $50, $12.50)
-      // while leaving intentional math delimiters untouched.
-      return part.replace(/(^|[^\\])\$(?=\d+(?:[.,]\d+)?(?:\b|[^A-Za-z0-9_\\]))/g, '$1\\$');
+      // while avoiding scientific units like $0.080 mol/dm^3$
+      return part.replace(
+        /(^|[^\\])\$(?=\d+(?:[.,]\d+)?(?:\s|$|[,.!?;:)\]])(?!\s*(?:mol|dm|cm|mm|kg|g|mg|ml|l|s|ms|hz|v|a|j|kj|w|kw|n|pa|kpa|°c|c|k|%)\b))/gi,
+        '$1\\$'
+      );
     })
     .join('');
 
@@ -150,6 +182,7 @@ function normalizeMathText(text = '') {
     : protectedText.replace(/\\n/g, '\n');
 
   let normalized = normalizeMathBlocks(withNewlines);
+  normalized = repairChemistryAndUnits(normalized);
   normalized = unescapeDoubleEscapedTexCommands(normalized);
   normalized = sanitizeMathBreaksOutsideCode(normalized);
   normalized = escapeCurrencyDollars(normalized);

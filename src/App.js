@@ -300,11 +300,12 @@ function prepareMathContent(text = '') {
 
   out = out.replace(/\\(?:left|right)/g, '');
 
-  // Repair $ nested inside TeX braces/commands (e.g. {$M_{r}} -> {M_{r}})
+  // Repair $ nested inside TeX braces/commands and restore missing \ before text{...}
   for (let i = 0; i < 3; i++) {
     out = out.replace(/(\\(?:text|frac|dfrac|sqrt|mathrm|mathbf)\{[^{}\n]*?)\$([^{}\n]*?\})/g, '$1$2');
     out = out.replace(/(\{[^}\n]*?)\$([^}\n]*?\})/g, '$1$2');
   }
+  out = out.replace(/(^|[\s{])text\{/g, '$1\\text{');
 
   // Normalize squashed degree/Celsius, glued arrows, and bare \text{C}
   out = out
@@ -316,22 +317,32 @@ function prepareMathContent(text = '') {
     .replace(/\^\s*\{\s*\\circ\s*\}/g, '°')
     .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ');
 
-  // Fix orphan $$ at the end of scientific notation like "6 × 10^{23}$$"
+  // Fix orphan $$ at the end of scientific notation or powers (e.g. "6 × 10^{23}$$")
   out = out.replace(
-    /(^|[\s(:>])(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\$\$(?![A-Za-z0-9$])/g,
-    (_, pre, expr) => `${pre}$${expr.replace(/×/g, '\\times')}$`
+    /([^\s$]+(?:\s*(?:×|\\times)\s*[^\s$]+)*\s*\^\s*\{[^}\n]+\})\s*\$\$(?![A-Za-z0-9$])/g,
+    (_, expr) => `$${expr.replace(/×/g, '\\times').replace(/\$/g, '').trim()}$`
   );
 
-  // Fix un-delimited "=" + \frac ... \times 100 (e.g. Percentage by mass =\frac{...}\times 100)
+  // Fix un-delimited "=" + \frac ... (\times 100) even across newlines
   out = out.replace(
-    /(=)\s*(\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^$\n]+)?)(?=\n|$)/g,
+    /(=)\s*(\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^\n$]+)?)/g,
     (_, eq, expr) => {
       const cleanExpr = expr
         .replace(/×/g, '\\times')
         .replace(/·/g, '\\cdot')
         .replace(/\$/g, '')
+        .replace(/\s*\n+\s*/g, ' ')
         .trim();
       return `${eq} $${cleanExpr}$`;
+    }
+  );
+
+  // Wrap bare "\text{...} = $...$" or "\text{...} = \frac{...}" lines
+  out = out.replace(
+    /(^|\n)(\\text\{[^}\n]+\}\s*=\s*\$?[^$\n]+\$?)(?=\n|$)/g,
+    (_, lead, eqExpr) => {
+      const stripped = eqExpr.replace(/\$/g, '').trim();
+      return `${lead}$$${stripped}$$`;
     }
   );
 

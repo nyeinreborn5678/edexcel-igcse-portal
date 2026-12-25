@@ -440,12 +440,13 @@ function prepareMathContent(text = '') {
     .join('');
 
 	// Last-resort guard: repair any remaining raw \frac with nested braces/newlines
-  const repaired = rendered.replace(
+	const repaired = rendered.replace(
     /([A-Za-z][A-Za-z0-9 _()-]{1,50}\s*=\s*)\$?\\d?frac\s*\{([\s\S]*?)\}\s*\{([\s\S]*?)\}(\s*(?:×|\\times|·|\\cdot)?\s*[^\n$]+)?/g,
     (_, lhs, num, den, tail = '') => {
-      const cleanNum = String(num).replace(/\$/g, '').replace(/\s+/g, ' ').trim();
+      const cleanNum = String(num).replace(/\$/g, '').replace(/\\+$/g, '').replace(/\s+/g, ' ').trim();
       const cleanDen = String(den)
         .replace(/\$/g, '')
+        .replace(/\\+$/g, '')
         .replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, '$1_{$2}')
         .replace(/\s+/g, ' ')
         .trim();
@@ -463,8 +464,8 @@ function prepareMathContent(text = '') {
 		.replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
 		.replace(/°\s*°C/g, '°C')
 		.replace(/\n{3,}/g, '\n\n')
-		.replace(/(\})\$(?![A-Za-z0-9$])/g, '$1')
-		.replace(/(\{[^}\n]+\}|\S)\s*\$(?=\s*$)/gm, '$1')
+		//.replace(/(\})\$(?![A-Za-z0-9$])/g, '$1')
+		//.replace(/(\{[^}\n]+\}|\S)\s*\$(?=\s*$)/gm, '$1')
 		.replace(
 				/(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\${1,2}(?![A-Za-z0-9$])/g,
 				(_, expr) => `$${expr.replace(/×/g, '\\times').trim()}$`

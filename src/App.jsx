@@ -202,20 +202,25 @@ function formatChemistryText(text = '') {
   let out = String(text ?? '');
   if (!out) return '';
 
-  // Normalize TeX/ASCII units & negative exponents before compound/ion replacement
+  // Fix common glued words/punctuation from sheet/AI extraction
   out = out
+    .replace(/\b([a-z]{2,})\.([A-Z][a-z]+)/g, '$1. $2')
+    .replace(/(\d)(atmosphere|atm|mol|dm|cm|g)\b/gi, '$1 $2')
+    .replace(/\bmultiplyby\b/gi, 'multiply by ')
+    .replace(/\bdivideby\b/gi, 'divide by ');
+
+  // Normalize units & exponents
+  out = out
+    .replace(/\\text\{\s*(cm|dm|m)\s*\}\s*\^\s*\{?\s*3\s*\}?/gi, '$1³')
+    .replace(/\\text\{\s*g\/dm\s*\}\s*\^\s*\{?\s*3\s*\}?/gi, 'g/dm³')
+    .replace(/\\text\{\s*mol\/dm\s*\}\s*\^\s*\{?\s*3\s*\}?/gi, 'mol/dm³')
     .replace(/\bmol\s*\/\s*dm\s*\^?\s*3\b/gi, 'mol/dm³')
     .replace(/\bg\s*\/\s*dm\s*\^?\s*3\b/gi, 'g/dm³')
-    .replace(/\bkJ\s*\/\s*mol\b/gi, 'kJ/mol')
-    .replace(/\bJ\s*\/\s*g\s*\/\s*°?C\b/gi, 'J/g/°C')
-    .replace(/\bdm\s*\^\s*\{?\s*-3\s*\}?\b|\bdm-3\b/gi, 'dm⁻³')
-    .replace(/\bcm\s*\^\s*\{?\s*-3\s*\}?\b|\bcm-3\b/gi, 'cm⁻³')
-    .replace(/\bmol\s*\^\s*\{?\s*-1\s*\}?\b|\bmol-1\b/gi, 'mol⁻¹')
-    //.replace(/\bdm\s*\^\s*\{?\s*3\s*\}?\b|\bdm3\b/gi, 'dm³')
-    //.replace(/\bcm\s*\^\s*\{?\s*3\s*\}?\b|\bcm3\b/gi, 'cm³');
-	.replace(/\bcm\s*\^\s*\{?\s*3\s*\}?\b/gi, 'cm³')
-	.replace(/\bdm\s*\^\s*\{?\s*3\s*\}?\b/gi, 'dm³')
-	.replace(/\bm\s*\^\s*\{?\s*3\s*\}?\b/g, 'm³');
+    .replace(/\bdm\s*\^\s*\{?\s*-3\s*\}?\b/gi, 'dm⁻³')
+    .replace(/\bcm\s*\^\s*\{?\s*-3\s*\}?\b/gi, 'cm⁻³')
+    .replace(/\bcm\s*\^\s*\{?\s*3\s*\}?\b/gi, 'cm³')
+    .replace(/\bdm\s*\^\s*\{?\s*3\s*\}?\b/gi, 'dm³')
+    .replace(/\bm\s*\^\s*\{?\s*3\s*\}?\b/g, 'm³');
 
   // Polyatomic & monatomic ions (handle ^2-, ^3+, 2+, - before plain formulas)
   const ionReplacements = [
@@ -293,188 +298,38 @@ function prepareMathContent(text = '') {
   let out = formatSummaryNotes(restoreSheetFractionDates(text));
   if (!out) return '';
 
-  // Protect currency amounts like $5 or $12.50 before splitting math delimiters
-  const currencyTokens = [];
-  out = out.replace(/(?<![A-Za-z0-9$])\$(\d+(?:\.\d+)?)(?![A-Za-z0-9$])/g, (m) => {
-    const idx = currencyTokens.length;
-    currencyTokens.push(m);
-    return `@@CURR${idx}@@`;
-  });
-
-  out = out.replace(/\\(?:left|right)/g, '');
-  out = out.replace(/(^|[\s{])text\{/g, '$1\\text{');
-  // Repair $ nested inside TeX braces/commands and restore missing \ before text{...}
-	for (let i = 0; i < 3; i++) {
-		out = out.replace(/(\\(?:text|frac|dfrac|sqrt|mathrm|mathbf)\{[^{}\n]*?)\$\$([^{}\n]*?\})/g, '$1$$$2');
-		out = out.replace(/(\{[^}\n]*?)\$\$([^}\n]*?\})/g, '$1$$$2');
-  }
-	
-	// Remove stray $ between "=" and \frac / \dfrac (or before \frac inside prose)
-  out = out.replace(/(=\s*)\$(?=\\d?frac\b)/g, '$1');
-  out = out.replace(/\$(?=\\d?frac\b)/g, '');
-  out = out.replace(/\\+(?=\$)/g, '');
-   // Normalize squashed degree/Celsius, glued arrows, and bare \text{C}
+  // 1. Strip stray/dangling $$ or $ artifacts from extracted text
   out = out
-    .replace(/(\d+)\s*°?\s*Cand\s*boils\s*at\s*(\d+)\s*°?\s*(?:\\text\{C\}|C)?/gi, '$1°C and boils at $2°C')
-    .replace(/(\d+)\s*°?\s*Cand\s*(\d+)\s*°?\s*(?:\\text\{C\}|C)?/gi, '$1°C and $2°C')
-    .replace(/([°\d])\s*\^\s*\{?\s*\\circ\s*\}?\s*\\?text\{?C\}?/g, '$1°C')
-    .replace(/\\circ\s*\\?text\{?C\}?/g, '°C')
-    .replace(/\\text\{C\}/g, '°C')
-    .replace(/\^\s*\{\s*\\circ\s*\}/g, '°')
-    .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ');
-  out = out.replace(/\$(?=\s*(?:=|≈|→))/g, '');
+    .replace(/\${3,}/g, '$$')
+    .replace(/\\text\{([^{}\n]*?)\}/g, (_, inner) => inner.trim())
+    .replace(/:\s*([A-Z][a-z]?\s*=)/g, ' ($1')
+    .replace(/([A-Za-z0-9)\]}])\s*\${1,2}(?=\s*[.,;:]|\s+[A-Za-z]|$)/g, '$1');
 
-  // Fix orphan $$ / $ at the end of scientific notation (e.g. "6 × 10^{23}$$")
-  out = out.replace(
-    /(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\${1,2}(?![A-Za-z0-9$])/g,
-    (_, expr) => `$${expr.replace(/×/g, '\\times').trim()}$`
-  );
+  // 2. Fix squashed "1atmosphere), exactly1" style runs outside math
+  out = out
+    .replace(/(\d+)\s*atmosphere\)/gi, '$1 atmosphere)')
+    .replace(/,\s*exactly(\d+)/gi, ', exactly $1');
 
-  // Wrap word-LHS / nested-brace equations like "Number of moles = \frac{mass}{M_{r}}"
-  // and "Percentage yield = \frac{\text{Actual yield}}{\text{Theoretical yield}} × 100"
-  out = out.replace(
-    /(^|\n)([A-Za-z][A-Za-z0-9 _()-]{1,45}?\s*=\s*\\d?frac\{[\s\S]*?\}(?:\s*(?:\\times|×|\\cdot|·)\s*[^\n$]+)?)(?=\n|$)/g,
-    (match, lead, eqExpr) => {
-      if (match.includes('$$')) return match;
-      const cleanExpr = eqExpr
-        .replace(/×/g, '\\times')
-        .replace(/·/g, '\\cdot')
-        .replace(/\$/g, '')
-        .replace(/\s*\n+\s*/g, ' ')
-        .trim();
-      return `${lead}$$${cleanExpr}$$`;
-    }
-  );
+  // 3. Convert remaining simple \frac / \times / \rightarrow cleanly
+  out = out
+    .replace(/\\(?:left|right)/g, '')
+    .replace(/\\times\b/g, ' × ')
+    .replace(/\\rightarrow\b|\\to\b/g, ' → ');
 
- // Wrap bare "= \frac..." only when not already inside a $$...$$ block
-  out = out.replace(
-    /([A-Za-z0-9)\]}]\s*=)\s*(\\d?frac\{[^{}\n]+(?:\{[^{}\n]*\}[^{}\n]*)*\}\{[^{}\n]+(?:\{[^{}\n]*\}[^{}\n]*)*\})/g,
-    (_, lhs, frac) => `${lhs} $${frac}$`
-  );
-
-   // Unwrap prose-only $...$ spans so KaTeX doesn't squash spaces
-  out = out.replace(/(?<!\$)\$([^$\n]+?)\$(?!\$)/g, (match, inner) => {
-    const hasProseWords = /\b(?:and|or|at|in|of|the|to|for|with|boils|melts|respectively|is|are|forms|closer)\b/i.test(inner);
-    const hasMathCmd = /\\(?:frac|sqrt|sum|int|prod|vec|overline|underline|text|mathbf|mathrm|times|cdot|pm|approx)\b/.test(inner);
-    if (hasProseWords && !hasMathCmd) {
-      return inner
-        .replace(/\\circ\b/g, '°')
-        .replace(/\{?\\text\{([^}]+)\}\}?/g, '$1')
-        .replace(/\^\{?°\}?/g, '°');
-    }
-    return match;
-  });
-
-  out = out.replace(/\{([^{}\n]*?\$[^{}\n]*?)\}/g, (_, inner) => `{${inner.replace(/\$/g, '')}}`);
-
-  const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
-  const rendered = segments
-    .map((seg) => {
-      if (!seg) return '';
-
-      if (seg.startsWith('$$') && seg.endsWith('$$')) {
-        const inner = seg
-          .slice(2, -2)
-          .replace(/\$/g, '')
-          .replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1')
-		  .replace(/\\+$/g, '')
-          .trim();
-        return `\n\n$$${inner}$$\n\n`;
+  // 4. Remove any leftover raw $ inside prose-only lines that have no TeX commands
+  out = out
+    .split('\n')
+    .map((line) => {
+      if (/\\(frac|dfrac|sqrt|sum|int|prod|begin|end)\b/.test(line)) {
+        return line.replace(/\$\$/g, '');
       }
-      if (seg.startsWith('$') && seg.endsWith('$')) {
-        const inner = seg
-          .slice(1, -1)
-          .replace(/\$/g, '')
-          .replace(/\\cap\s*(\{[^}]+\}|\w+)/g, '^$1')
-		  .replace(/\\+$/g, '')
-          .trim();
-        return `$${inner}$`;
-   }   	  	  	  
-      let s = formatChemistryText(seg)
-        .replace(/\\text\{([^{}]+)\}/g, '$1')
-        .replace(/\\times\b/g, ' × ')
-        .replace(/\\div\b/g, ' ÷ ')
-        .replace(/\\pm\b/g, ' ± ')
-        .replace(/\\mp\b/g, ' ∓ ')
-        .replace(/\\neq\b/g, ' ≠ ')
-        .replace(/\\le\b/g, ' ≤ ')
-        .replace(/\\ge\b/g, ' ≥ ')
-        .replace(/\\rightarrow\b|\\to\b/g, ' → ')
-        .replace(/\\cdot\b/g, '·');
-
-      const mathTokens = [];
-      const stashMath = (latex) => {
-        const idx = mathTokens.length;
-        mathTokens.push(latex);
-        return `@@MATH${idx}@@`;
-      };
-
-      const unwrapExp = (exp = '') =>
-        String(exp)
-          .replace(/^\(|\)$|^\{|\}$/g, '')
-          .replace(/\$/g, '')
-          .trim();
-
-	const fracNestedRe =
-    /\\d?frac\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
-	  s = s.replace(
-				fracNestedRe,
-				(_, num, den) =>
-		stashMath(`$\\frac{${num.replace(/\$/g, '').trim()}}{${den.replace(/\$/g, '').trim()}}$`)
-	  );
-      s = s.replace(
-        /([A-Za-z0-9]+|\([^()]+\))\s*\^\s*(\{[^}]+\}|\([^()]+\)|-?[A-Za-z0-9]+)/g,
-        (_, base, exp) => stashMath(`$${base}^{${unwrapExp(exp)}}$`)
-      );
-      s = s.replace(/\bsqrt\(([^)]+)\)/gi, (_, inner) =>
-        stashMath(`$\\sqrt{${inner.replace(/\$/g, '').trim()}}$`)
-      );
-      s = s.replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, (_, sym, sub) =>
-        stashMath(`$${sym}_{${sub}}$`)
-      );
-      s = s.replace(/\b([A-Z])_\{([a-z0-9]{1,2})\}/g, (_, sym, sub) =>
-        stashMath(`$${sym}_{${sub}}$`)
-      );
-      s = s.replace(/@@MATH(\d+)@@/g, (_, idx) => mathTokens[Number(idx)] || '');
-      return s;
+      return line.replace(/\$/g, '');
     })
-    .join('');
+    .join('\n');
 
-	// Last-resort guard: repair any remaining raw \frac with nested braces/newlines
-	const repaired = rendered.replace(
-    /([A-Za-z][A-Za-z0-9 _()-]{1,50}\s*=\s*)\$?\\d?frac\s*\{([\s\S]*?)\}\s*\{([\s\S]*?)\}(\s*(?:×|\\times|·|\\cdot)?\s*[^\n$]+)?/g,
-    (_, lhs, num, den, tail = '') => {
-      const cleanNum = String(num).replace(/\$/g, '').replace(/\\+$/g, '').replace(/\s+/g, ' ').trim();
-      const cleanDen = String(den)
-        .replace(/\$/g, '')
-        .replace(/\\+$/g, '')
-        .replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, '$1_{$2}')
-        .replace(/\s+/g, ' ')
-        .trim();
-      const cleanTail = String(tail)
-        .replace(/×/g, '\\times')
-        .replace(/·/g, '\\cdot')
-		.replace(/\\+$/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      return `\n\n$$${lhs.trim()} \\frac{${cleanNum}}{${cleanDen}}${cleanTail ? ` ${cleanTail}` : ''}$$\n\n`;
-    }
-  );
+  return out.replace(/\n{3,}/g, '\n\n').trim();
+} 
 
-	return repaired
-		.replace(/@@CURR(\d+)@@/g, (_, idx) => currencyTokens[Number(idx)] || '')
-		.replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
-		.replace(/°\s*°C/g, '°C')
-		.replace(/\n{3,}/g, '\n\n')
-		//.replace(/(\})\$(?![A-Za-z0-9$])/g, '$1')
-		//.replace(/(\{[^}\n]+\}|\S)\s*\$(?=\s*$)/gm, '$1')
-		.replace(
-				/(\d+(?:\.\d+)?\s*(?:×|\\times)\s*10\s*\^\s*\{[^}\n]+\})\s*\${1,2}(?![A-Za-z0-9$])/g,
-				(_, expr) => `$${expr.replace(/×/g, '\\times').trim()}$`
-    )
-	.replace(/\\+(?=\$)/g, '')
-    .trim();
-}
 function cleanQuizText(val = '') {
   const cleaned = restoreSheetFractionDates(val)
     .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')

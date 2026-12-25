@@ -34,6 +34,15 @@ function stripTrailingStrayBackslashes(text = '') {
     .replace(/\\\s+(?=\r?\n|$)/g, '\n');
 }
 
+function cleanMathSpans(text = '') {
+  return String(text)
+    // Remove trailing "\" right before closing $$ or $
+    .replace(/\\+(?=\s*\$\$)/g, '')
+    .replace(/(?<!\\)\\(?=\s*\$(?!\$))/g, '')
+    // Collapse accidental trailing "\" before closing braces inside math
+    .replace(/\\+(?=\s*\})/g, '');
+}
+
 function normalizeMathText(text = '') {
   const cleanedRaw = stripTrailingStrayBackslashes(text);
 
@@ -43,11 +52,17 @@ function normalizeMathText(text = '') {
     .replace(/\$\$([\s\S]*?)\$\$/g, (_, expr) => `\n$$\n${expr.trim()}\n$$\n`)
     .replace(/\\\\([a-zA-Z]+)/g, '\\$1');
 
-  return stripTrailingStrayBackslashes(escapeOrphanDollars(normalized));
+  const spanCleaned = cleanMathSpans(normalized);
+  return stripTrailingStrayBackslashes(escapeOrphanDollars(spanCleaned));
 }
 
 export default function FormattedTutorMessage({ content }) {
   const formatted = normalizeMathText(content);
+
+  if (import.meta.env.DEV) {
+    console.log('RAW_CONTENT:', JSON.stringify(content));
+    console.log('FORMATTED:', JSON.stringify(formatted));
+  }
 
   return (
     <div className="space-y-2 text-xs sm:text-sm leading-relaxed break-words overflow-x-auto">

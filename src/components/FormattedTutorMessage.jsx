@@ -11,11 +11,11 @@ function escapeOrphanDollars(text = '') {
     return `@@MATHBLOCK${id}@@`;
   });
 
-  // Escape unpaired single $ (e.g. "Percentage yield= $\frac{...}")
+  // Escape unpaired single $ outside balanced $...$ spans
   const parts = out.split(/(\$(?!\$)[^$\n]+?\$(?!\$))/g);
   out = parts
     .map((part, i) => {
-      if (i % 2 === 1) return part; // balanced $...$ span
+      if (i % 2 === 1) return part;
       return part.replace(/(^|[^\\])\$(?=\s*(?:\\|[A-Za-z0-9(\[{])|$)/g, '$1\\$');
     })
     .join('');
@@ -23,14 +23,27 @@ function escapeOrphanDollars(text = '') {
   return out.replace(/@@MATHBLOCK(\d+)@@/g, (_, id) => blocks[Number(id)] || '');
 }
 
+function stripTrailingStrayBackslashes(text = '') {
+  return String(text)
+    // Remove an odd trailing "\" at the end of a line or entire string
+    // (keeps intentional double "\\" line breaks when paired)
+    .replace(/(^|[^\\])\\(?=[ \t]*(\r?\n|$))/gm, '$1')
+    // Remove a stray "\" immediately after closing braces/text before whitespace/end
+    .replace(/(\})\\(?=\s|$)/g, '$1')
+    // Fix "\ " at the very end of a math-like clause before a newline
+    .replace(/\\\s+(?=\r?\n|$)/g, '\n');
+}
+
 function normalizeMathText(text = '') {
-  const normalized = String(text)
+  const cleanedRaw = stripTrailingStrayBackslashes(text);
+
+  const normalized = cleanedRaw
     .replace(/\\\[([\s\S]*?)\\\]/g, (_, expr) => `\n$$\n${expr.trim()}\n$$\n`)
     .replace(/\\\(([\s\S]*?)\\\)/g, (_, expr) => `$${expr.trim()}$`)
     .replace(/\$\$([\s\S]*?)\$\$/g, (_, expr) => `\n$$\n${expr.trim()}\n$$\n`)
     .replace(/\\\\([a-zA-Z]+)/g, '\\$1');
 
-  return escapeOrphanDollars(normalized);
+  return stripTrailingStrayBackslashes(escapeOrphanDollars(normalized));
 }
 
 export default function FormattedTutorMessage({ content }) {
@@ -40,7 +53,9 @@ export default function FormattedTutorMessage({ content }) {
     <div className="space-y-2 text-xs sm:text-sm leading-relaxed break-words overflow-x-auto">
       <ReactMarkdown
         remarkPlugins={[remarkMath]}
-        rehypePlugins={[rehypeKatex]}
+        rehypePlugins={[
+          [rehypeKatex, { strict: 'ignore', throwOnError: false }]
+        ]}
         components={{
           h1: ({ children }) => <h3 className="text-sm font-bold mt-2 mb-1">{children}</h3>,
           h2: ({ children }) => <h3 className="text-sm font-bold mt-2 mb-1">{children}</h3>,

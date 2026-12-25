@@ -299,13 +299,13 @@ function prepareMathContent(text = '') {
   });
 
   out = out.replace(/\\(?:left|right)/g, '');
-
+  out = out.replace(/(^|[\s{])text\{/g, '$1\\text{');
   // Repair $ nested inside TeX braces/commands and restore missing \ before text{...}
   for (let i = 0; i < 3; i++) {
     out = out.replace(/(\\(?:text|frac|dfrac|sqrt|mathrm|mathbf)\{[^{}\n]*?)\$([^{}\n]*?\})/g, '$1$2');
     out = out.replace(/(\{[^}\n]*?)\$([^}\n]*?\})/g, '$1$2');
   }
-  out = out.replace(/(^|[\s{])text\{/g, '$1\\text{');
+
 
   // Normalize squashed degree/Celsius, glued arrows, and bare \text{C}
   out = out
@@ -358,7 +358,12 @@ function prepareMathContent(text = '') {
     }
     return match;
   });
-
+	
+  out = out.replace(/\{([^{}\n]*?\$[^{}\n]*?)\}/g, (_, inner) => `{${inner.replace(/\$/g, '')}}`);
+	const doubleDollarCount = (out.match(/\$\$/g) || []).length;
+	if (doubleDollarCount % 2 === 1) {
+		out = out.replace(/\$\$(?!.*\$\$)/, '');
+	}	
   const segments = out.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$)/g);
   const rendered = segments
     .map((seg) => {
@@ -440,7 +445,6 @@ function cleanQuizText(val = '') {
     .replace(/(?:\.\s*\/\/\d+\.|\.\s*\d+\.\s+(?=[A-Z]))[\s\S]*$/, '')
     .trim();
 
-  // Protect currency amounts like $5 or $12.50 before prepareMathContent splits on $
   const withCurrency = cleaned.replace(
     /(?<![A-Za-z0-9$])\$(\d+(?:\.\d+)?)(?![A-Za-z0-9$])/g,
     'USD $1'
@@ -449,27 +453,27 @@ function cleanQuizText(val = '') {
   const normalizedQuiz = withCurrency
     .replace(/([A-Za-z0-9)\]}])\s*arrow\s*(?=[A-Za-z0-9(\\[{])/g, '$1 → ')
     .replace(/\b([A-Z])_([a-z0-9]{1,2})\b/g, '$1$2');
-  const formatted = formatChemistryText(prepareMathContent(normalizedQuiz))
+
+  const chemText = formatChemistryText(normalizedQuiz)
     .replace(/\b60\s+∈\s+the\b/g, '60 in the');
-  return formatted
+
+  return chemText
     .replace(/\$\$([\s\S]*?)\$\$/g, '($1)')
-    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
+    .replace(/\\(?:left|right)/g, '')
+    .replace(/\\d?frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
     .replace(/\\sqrt\[([^\]]+)\]\{([^}]+)\}/g, '$1√($2)')
     .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
     .replace(/\\text\{([^{}]+)\}/g, '$1')
-    .replace(
-      /\$([^$]+?)\^\{([^}]+)\}\$/g,
-      (_, base, exp) => `${base.replace(/^\$|\$$/g, '')}${toUnicodeSuperscript(exp)}`
-    )
-    .replace(
-      /\$([^$]+?)\^([^\s$]+)\$/g,
-      (_, base, exp) => `${base.replace(/^\$|\$$/g, '')}${toUnicodeSuperscript(exp)}`
-    )
+    .replace(/\\times\b/g, ' × ')
+    .replace(/\\cdot\b/g, '·')
+    .replace(/\^\{([^}]+)\}/g, (_, exp) => toUnicodeSuperscript(exp))
+    .replace(/\^([^\s$]+)\b/g, (_, exp) => toUnicodeSuperscript(exp))
     .replace(/\\([a-zA-Z]+)/g, '$1')
-    .replace(/\\/g, '')
-    .replace(/\$/g, '')
+    .replace(/[\\$]/g, '')
+    .replace(/\s{2,}/g, ' ')
     .trim();
 }
+
 function normalizeTutorBannerPhrases(text = '', alreadyGreeted = false) {
   let out = String(text || '').trim();
   if (!out) return '';
@@ -963,6 +967,10 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+	setQuizAnswers({});
+	setQuizSubmitted(false);
+	}, [selectedLesson?.Lesson_ID]);
 
   const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
     setLoading(true);
@@ -984,30 +992,29 @@ export default function App() {
         setPortalData(data);
         localStorage.setItem('edexcel_student_id', id.trim());
         localStorage.setItem('edexcel_student_pin', accessPin.trim());
-        localStorage.setItem('edexcel_script_url', (urlToUse || DEFAULT_SCRIPT_URL).trim());
+        localStorage.setItem('edexcel_script_url', (urlToUse || DEFAULT_SCRIPT_URL).trim());      
 
-        const updatedIds = new Set(
-          (JSON.parse(localStorage.getItem('edexcel_known_student_ids') || '["ADMIN01"]') || []).map(
-            (x) => String(x).trim().toUpperCase()
-          )
-        );
-        if (id.trim()) updatedIds.add(id.trim().toUpperCase());
-        if (Array.isArray(data.students)) {
-          data.students.forEach((s) => {
-            const sid = s?.Student_ID || s?.studentId || s?.id;
-            if (sid) updatedIds.add(String(sid).trim().toUpperCase());
-          });
-        }
-        const arr = Array.from(updatedIds);
-        setKnownStudentIds(arr);
-        localStorage.setItem('edexcel_known_student_ids', JSON.stringify(arr));
+		const updatedIds = new Set(
+		 (knownStudentIds || []).map((x) => String(x).trim().toUpperCase())
+		);
+		if (id.trim()) updatedIds.add(id.trim().toUpperCase());
+		if (Array.isArray(data.students)) {
+		  data.students.forEach((s) => {
+			const sid = s?.Student_ID || s?.studentId || s?.id;
+			if (sid) updatedIds.add(String(sid).trim().toUpperCase());
+		});
+		}
+		const arr = Array.from(updatedIds);
+		setKnownStudentIds(arr);
+		localStorage.setItem('edexcel_known_student_ids', JSON.stringify(arr));
 
         if (data.subjects && data.subjects.length > 0) {
           const firstSub = `${data.subjects[0].Subject_Code} - ${data.subjects[0].Subject_Name}`;
           setTutorSubject(firstSub);
           setGenSubject(firstSub);
           setNewLesson((prev) => ({ ...prev, subjectId: data.subjects[0].Subject_ID }));
-          setPaperSubjectCode((prev) => prev || String(data.subjects[0].Subject_Code || data.subjects[0].Subject_ID || '').trim());
+          //setPaperSubjectCode((prev) => prev || String(data.subjects[0].Subject_Code || data.subjects[0].Subject_ID || '').trim());
+		  setPaperSubjectCode( String(data.subjects[0].Subject_Code || data.subjects[0].Subject_ID || '').trim());
         }
         if (data.lessons && data.lessons.length > 0) {
           setGenLessonId(data.lessons[0].Lesson_ID);
@@ -1038,6 +1045,7 @@ export default function App() {
     setPaperSubjectCode('');
     setShowAnnouncementsPanel(false);
     setActiveTab('home');
+	setFailedImageUrls({});
   };
 
   const toggleLessonComplete = (lessonId) => {
@@ -1081,11 +1089,14 @@ export default function App() {
           text: cleanAnswer
         }
       ]);
-    } catch {
-      setChatHistory((prev) => [
-        ...prev,
-        { role: 'assistant', text: 'Connection error while contacting AI Tutor.' }
-      ]);
+  
+	} catch (err) {
+		const detail = err?.message ? ` (${err.message})` : '';
+		setChatHistory((prev) => [
+			...prev,
+			{ role: 'assistant', text: `Connection error while contacting AI Tutor.${detail}` }
+		]);
+	}
     } finally {
       setTutorLoading(false);
     }
@@ -1817,6 +1828,7 @@ export default function App() {
                             setGuidedStepIndex(0);
                             setQuizAnswers({});
                             setQuizSubmitted(false);
+							setFailedImageUrls({});
                           }}
                           className="w-full bg-white border border-slate-200 hover:border-blue-400 rounded-2xl p-4 text-left shadow-sm transition flex items-center justify-between gap-3"
                         >
@@ -2004,19 +2016,35 @@ export default function App() {
                           )}
                         </figure>
                       )}
+					  
+					  {activeStepImageUrl && failedImageUrls[activeStepImageUrl] && (
+						<div className="flex items-center gap-3 flex-wrap">
+						<a
+							href={activeStepImageUrl}
+							target="_blank"
+							rel="noreferrer"
+							className="inline-flex items-center gap-2 text-xs font-semibold text-blue-700 hover:underline"
+						>
+							<ImageIcon className="w-4 h-4" />
+							<span>Open Diagram in New Tab</span>
+							<ExternalLink className="w-3.5 h-3.5" />
+						</a>
 
-                      {activeStepImageUrl && failedImageUrls[activeStepImageUrl] && (
-                        <a
-                          href={activeStepImageUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-2 text-xs font-semibold text-blue-700 hover:underline"
-                        >
-                          <ImageIcon className="w-4 h-4" />
-                          <span>Open Diagram in New Tab</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
+					<button
+						type="button"
+						onClick={() =>
+						setFailedImageUrls((prev) => {
+							const next = { ...prev };
+							delete next[activeStepImageUrl];
+							return next;
+						})
+					}
+					className="text-xs font-semibold text-slate-700 hover:underline"
+					>
+						Retry diagram
+					</button>
+					</div>
+					)}
 
                       {shouldShowVideoOnStep && (
                         <div className="space-y-2 pt-1">

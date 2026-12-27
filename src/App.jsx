@@ -710,6 +710,8 @@ export default function App() {
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [selectedLesson, setSelectedLesson] = useState(null);
   const [guidedStepIndex, setGuidedStepIndex] = useState(0);
+  const [lessonStepsById, setLessonStepsById] = useState({});
+  const [loadingLessonSteps, setLoadingLessonSteps] = useState(false);
   const [zoomedImage, setZoomedImage] = useState(null);
   const [failedImageUrls, setFailedImageUrls] = useState({});
   const [paperSubjectCode, setPaperSubjectCode] = useState('');
@@ -862,50 +864,119 @@ export default function App() {
 	setQuizAnswers({});
 	setQuizSubmitted(false);
 	}, [selectedLesson?.Lesson_ID]);
+	
+  useEffect(() => {
+    const lessonId = String(selectedLesson?.Lesson_ID || '').trim();
+    if (!lessonId || !portalData || !studentId || !pin) return;
 
-  const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
+    const key = lessonId.toUpperCase();
+    const hasIndexEntry = Boolean(portalData?.availableJsonLessonIds?.[key]);
+    const alreadyLoaded = Array.isArray(lessonStepsById[key]) && lessonStepsById[key].length > 0;
+    if (!hasIndexEntry && alreadyLoaded) return;
+
+    let cancelled = false;
+    setLoadingLessonSteps(true);
+
+    requestBackend(
+      {
+        action: 'getLessonStepsJson',
+        lessonId,
+        studentId: studentId.trim(),
+        pin: pin.trim()
+      },
+      scriptUrl
+    )
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success && Array.isArray(data.steps) && data.steps.length > 0) {
+          setLessonStepsById((prev) => ({ ...prev, [key]: data.steps }));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingLessonSteps(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedLesson?.Lesson_ID, portalData, studentId, pin, scriptUrl]);
+
+const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
     setLoading(true);
     setAuthError('');
     try {
-      const data = await requestBackend(
+      const cleanId = id.trim();
+      const cleanPin = accessPin.trim();
+      const cleanUrl = (urlToUse || DEFAULT_SCRIPT_URL).trim();
+
+      let data = await requestBackend(
         {
           action: 'getPortalData',
-          studentId: id.trim(),
-          pin: accessPin.trim()
+          studentId: cleanId,
+          pin: cleanPin
         },
-        urlToUse
+        cleanUrl
       );
 
-      if (!data.success) {
-        setAuthError(data.message || 'Verification failed.');
+      const isDeviceRevoked =
+        !data?.success &&
+        (data?.code === 'DEVICE_REVOKED' ||
+          /device/i.test(String(data?.message || '')));
+
+      if (isDeviceRevoked) {
+        const loginData = await requestBackend(
+          {
+            action: 'login',
+            studentId: cleanId,
+            pin: cleanPin
+          },
+          cleanUrl
+        );
+
+        if (loginData?.success) {
+          data = await requestBackend(
+            {
+              action: 'getPortalData',
+              studentId: cleanId,
+              pin: cleanPin
+            },
+            cleanUrl
+          );
+        } else {
+          data = loginData;
+        }
+      }
+
+      if (!data?.success) {
+        setAuthError(data?.message || 'Verification failed.');
         setPortalData(null);
       } else {
         setPortalData(data);
-        localStorage.setItem('edexcel_student_id', id.trim());
-        localStorage.setItem('edexcel_student_pin', accessPin.trim());
-        localStorage.setItem('edexcel_script_url', (urlToUse || DEFAULT_SCRIPT_URL).trim());      
+        localStorage.setItem('edexcel_student_id', cleanId);
+        localStorage.setItem('edexcel_student_pin', cleanPin);
+        localStorage.setItem('edexcel_script_url', cleanUrl);
 
-		const updatedIds = new Set(
-		 (knownStudentIds || []).map((x) => String(x).trim().toUpperCase())
-		);
-		if (id.trim()) updatedIds.add(id.trim().toUpperCase());
-		if (Array.isArray(data.students)) {
-		  data.students.forEach((s) => {
-			const sid = s?.Student_ID || s?.studentId || s?.id;
-			if (sid) updatedIds.add(String(sid).trim().toUpperCase());
-		});
-		}
-		const arr = Array.from(updatedIds);
-		setKnownStudentIds(arr);
-		localStorage.setItem('edexcel_known_student_ids', JSON.stringify(arr));
+        const updatedIds = new Set(
+          (knownStudentIds || []).map((x) => String(x).trim().toUpperCase())
+        );
+        if (cleanId) updatedIds.add(cleanId.toUpperCase());
+        if (Array.isArray(data.students)) {
+          data.students.forEach((s) => {
+            const sid = s?.Student_ID || s?.studentId || s?.id;
+            if (sid) updatedIds.add(String(sid).trim().toUpperCase());
+          });
+        }
+        const arr = Array.from(updatedIds);
+        setKnownStudentIds(arr);
+        localStorage.setItem('edexcel_known_student_ids', JSON.stringify(arr));
 
         if (data.subjects && data.subjects.length > 0) {
           const firstSub = `${data.subjects[0].Subject_Code} - ${data.subjects[0].Subject_Name}`;
           setTutorSubject(firstSub);
           setGenSubject(firstSub);
           setNewLesson((prev) => ({ ...prev, subjectId: data.subjects[0].Subject_ID }));
-          //setPaperSubjectCode((prev) => prev || String(data.subjects[0].Subject_Code || data.subjects[0].Subject_ID || '').trim());
-		  setPaperSubjectCode( String(data.subjects[0].Subject_Code || data.subjects[0].Subject_ID || '').trim());
+          setPaperSubjectCode(String(data.subjects[0].Subject_Code || data.subjects[0].Subject_ID || '').trim());
         }
         if (data.lessons && data.lessons.length > 0) {
           setGenLessonId(data.lessons[0].Lesson_ID);
@@ -937,6 +1008,7 @@ export default function App() {
     setShowAnnouncementsPanel(false);
     setActiveTab('home');
 	setFailedImageUrls({});
+	setLessonStepsById({});
   };
 
   const toggleLessonComplete = (lessonId) => {
@@ -1196,14 +1268,17 @@ export default function App() {
   }, [portalData, selectedLesson]);
 
   const guidedSteps = useMemo(() => {
-    if (!selectedLesson) return [];
-    const sheetSteps =
-      portalData?.lessonSteps ||
-      portalData?.lesson_steps ||
-      portalData?.steps ||
-      [];
-    return buildGuidedSteps(selectedLesson, lessonQuizzes, sheetSteps);
-  }, [portalData, selectedLesson, lessonQuizzes]);
+	if (!selectedLesson) return [];
+	const key = String(selectedLesson.Lesson_ID || '').trim().toUpperCase();
+	const sheetSteps =
+		lessonStepsById[key] ||
+		portalData?.lessonStepsById?.[key] ||
+		portalData?.lessonSteps ||
+		portalData?.lesson_steps ||
+		portalData?.steps ||
+    [];
+  return buildGuidedSteps(selectedLesson, lessonQuizzes, sheetSteps);
+}, [portalData, selectedLesson, lessonQuizzes, lessonStepsById]);
 
   const currentGuidedStep = useMemo(() => {
     if (!guidedSteps.length) return null;

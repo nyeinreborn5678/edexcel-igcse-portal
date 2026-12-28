@@ -294,42 +294,6 @@ function formatChemistryText(text = '') {
   return out;
 }
 
-function prepareMathContent(text = '') {
-  let out = formatSummaryNotes(restoreSheetFractionDates(text));
-  if (!out) return '';
-
-  // 1. Strip stray/dangling $$ or $ artifacts from extracted text
-  out = out
-    .replace(/\${3,}/g, '$$')
-    .replace(/\\text\{([^{}\n]*?)\}/g, (_, inner) => inner.trim())
-    .replace(/:\s*([A-Z][a-z]?\s*=)/g, ' ($1')
-    .replace(/([A-Za-z0-9)\]}])\s*\${1,2}(?=\s*[.,;:]|\s+[A-Za-z]|$)/g, '$1');
-
-  // 2. Fix squashed "1atmosphere), exactly1" style runs outside math
-  out = out
-    .replace(/(\d+)\s*atmosphere\)/gi, '$1 atmosphere)')
-    .replace(/,\s*exactly(\d+)/gi, ', exactly $1');
-
-  // 3. Convert remaining simple \frac / \times / \rightarrow cleanly
-  out = out
-    .replace(/\\(?:left|right)/g, '')
-    .replace(/\\times\b/g, ' × ')
-    .replace(/\\rightarrow\b|\\to\b/g, ' → ');
-
-  // 4. Remove any leftover raw $ inside prose-only lines that have no TeX commands
-  out = out
-    .split('\n')
-    .map((line) => {
-      if (/\\(frac|dfrac|sqrt|sum|int|prod|begin|end)\b/.test(line)) {
-        return line.replace(/\$\$/g, '');
-      }
-      return line.replace(/\$/g, '');
-    })
-    .join('\n');
-
-  return out.replace(/\n{3,}/g, '\n\n').trim();
-} 
-
 function cleanQuizText(val = '') {
   const cleaned = restoreSheetFractionDates(val)
     .replace(/^(?:\/\/\d+[\.\s]*|\d+\.\s*)+/, '')
@@ -551,7 +515,6 @@ function buildGuidedSteps(lesson = {}, quizzes = [], customLessonSteps = []) {
       const isFirstLearn = phase === 'LEARN' && learnSeenCount === 0;
       if (phase === 'LEARN') learnSeenCount += 1;
 
-      // Store raw Lesson_Steps strings; prepareMathContent runs at render time
       return {
         phase,
         badge: phase,
@@ -860,11 +823,12 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
   useEffect(() => {
-	setQuizAnswers({});
-	setQuizSubmitted(false);
-	}, [selectedLesson?.Lesson_ID]);
-	
+    setQuizAnswers({});
+    setQuizSubmitted(false);
+  }, [selectedLesson?.Lesson_ID]);
+
   useEffect(() => {
     const lessonId = String(selectedLesson?.Lesson_ID || '').trim();
     if (!lessonId || !portalData || !studentId || !pin) return;
@@ -900,9 +864,9 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [selectedLesson?.Lesson_ID, portalData, studentId, pin, scriptUrl]);
+  }, [selectedLesson?.Lesson_ID, portalData, studentId, pin, scriptUrl, lessonStepsById]);
 
-const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
+  const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
     setLoading(true);
     setAuthError('');
     try {
@@ -1007,8 +971,8 @@ const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
     setPaperSubjectCode('');
     setShowAnnouncementsPanel(false);
     setActiveTab('home');
-	setFailedImageUrls({});
-	setLessonStepsById({});
+    setFailedImageUrls({});
+    setLessonStepsById({});
   };
 
   const toggleLessonComplete = (lessonId) => {
@@ -1052,13 +1016,12 @@ const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
           text: cleanAnswer
         }
       ]);
-  
-	} catch (err) {
-		const detail = err?.message ? ` (${err.message})` : '';
-		setChatHistory((prev) => [
-			...prev,
-			{ role: 'assistant', text: `Connection error while contacting AI Tutor.${detail}` }
-		]);
+    } catch (err) {
+      const detail = err?.message ? ` (${err.message})` : '';
+      setChatHistory((prev) => [
+        ...prev,
+        { role: 'assistant', text: `Connection error while contacting AI Tutor.${detail}` }
+      ]);
     } finally {
       setTutorLoading(false);
     }
@@ -1252,7 +1215,6 @@ const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
       setAdminLoading(false);
     }
   };
-
   const subjectLessons = useMemo(() => {
     if (!portalData || !selectedSubject) return [];
     return portalData.lessons
@@ -1268,17 +1230,26 @@ const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
   }, [portalData, selectedLesson]);
 
   const guidedSteps = useMemo(() => {
-	if (!selectedLesson) return [];
-	const key = String(selectedLesson.Lesson_ID || '').trim().toUpperCase();
-	const sheetSteps =
-		lessonStepsById[key] ||
-		portalData?.lessonStepsById?.[key] ||
-		portalData?.lessonSteps ||
-		portalData?.lesson_steps ||
-		portalData?.steps ||
-    [];
-  return buildGuidedSteps(selectedLesson, lessonQuizzes, sheetSteps);
-}, [portalData, selectedLesson, lessonQuizzes, lessonStepsById]);
+    if (!selectedLesson) return [];
+    const key = String(selectedLesson.Lesson_ID || '').trim().toUpperCase();
+    const sheetSteps =
+      lessonStepsById[key] ||
+      portalData?.lessonStepsById?.[key] ||
+      portalData?.lessonSteps ||
+      portalData?.lesson_steps ||
+      portalData?.steps ||
+      [];
+    return buildGuidedSteps(selectedLesson, lessonQuizzes, sheetSteps);
+  }, [portalData, selectedLesson, lessonQuizzes, lessonStepsById]);
+
+  const activeLessonKey = String(selectedLesson?.Lesson_ID || '').trim().toUpperCase();
+  const hasLoadedJsonSteps =
+    Array.isArray(lessonStepsById[activeLessonKey]) &&
+    lessonStepsById[activeLessonKey].length > 0;
+  const isWaitingForLessonJson =
+    Boolean(selectedLesson) &&
+    !hasLoadedJsonSteps &&
+    loadingLessonSteps;
 
   const currentGuidedStep = useMemo(() => {
     if (!guidedSteps.length) return null;
@@ -1793,7 +1764,7 @@ const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
                             setGuidedStepIndex(0);
                             setQuizAnswers({});
                             setQuizSubmitted(false);
-							setFailedImageUrls({});
+                            setFailedImageUrls({});
                           }}
                           className="w-full bg-white border border-slate-200 hover:border-blue-400 rounded-2xl p-4 text-left shadow-sm transition flex items-center justify-between gap-3"
                         >
@@ -1877,7 +1848,7 @@ const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
                     </div>
 
                     <h2 className="text-xl font-bold text-slate-950 leading-snug">
-					  <FormattedTutorMessage content={selectedLesson.Lesson_Title} />
+                      <FormattedTutorMessage content={selectedLesson.Lesson_Title} />
                     </h2>
 
                     {currentGuidedStep && (
@@ -1892,7 +1863,7 @@ const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
                               <button
                                 key={phaseName}
                                 type="button"
-                                disabled={!isAvailable}
+                                disabled={!isAvailable || isWaitingForLessonJson}
                                 onClick={() => {
                                   if (isAvailable) {
                                     setGuidedStepIndex(targetIdx);
@@ -1916,247 +1887,254 @@ const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
                   </div>
 
                   {/* Continuous editorial step content */}
-                  {currentGuidedStep && (
-                    <div className="px-5 py-6 space-y-5">
-                      <div className="space-y-1">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
-                          {currentGuidedStep.badge} · {currentGuidedStep.sublabel}
-                        </p>
-                        <h3 className="text-lg font-bold text-slate-950">
-						  <FormattedTutorMessage content={currentGuidedStep.heading} />
-                        </h3>
-                        <p className="text-xs font-semibold text-slate-500">
-                          Part {currentGuidedStep.partNumber} of {currentGuidedStep.totalParts}
-                        </p>
-                      </div>
-
-                      {currentGuidedStep.highlightText && (
-                        <div className="border-l-2 border-blue-600 pl-4 py-0.5 space-y-1">
-                          <span className="block text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
-                            {currentGuidedStep.highlightLabel || 'KEY CONCEPT'}
-                          </span>
-                          <div className="text-sm font-semibold text-slate-900 leading-relaxed">                       
-						   <FormattedTutorMessage content={currentGuidedStep.highlightText} />
-                          </div>
-                        </div>
-                      )}
-
-                      {currentGuidedStep.body && (
-                        <div className="text-[15px] text-slate-800 leading-loose">                     
-						 <FormattedTutorMessage content={currentGuidedStep.body} /> 
-                        </div>
-                      )}
-
-                      {activeStepImageUrl && !failedImageUrls[activeStepImageUrl] && (
-                        <figure className="space-y-2 pt-1">
-                          <div
-                            onClick={() =>
-                              setZoomedImage({
-                                url: activeStepImageUrl,
-                                caption: currentGuidedStep.imageCaption || currentGuidedStep.heading
-                              })
-                            }
-                            className="relative group cursor-zoom-in overflow-hidden rounded-lg bg-slate-50 flex items-center justify-center"
-                          >
-                            <img
-                              src={activeStepImageUrl}
-                              alt={currentGuidedStep.imageCaption || currentGuidedStep.heading}
-                              loading="lazy"
-                              onError={() =>
-                                setFailedImageUrls((prev) => ({
-                                  ...prev,
-                                  [activeStepImageUrl]: true
-                                }))
-                              }
-                              className="w-full max-h-96 object-contain mx-auto transition-transform duration-200 group-hover:scale-[1.01]"
-                            />
-                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900/75 text-white text-[10px] font-semibold">
-                              <ZoomIn className="w-3 h-3" /> Tap to zoom
-                            </span>
-                          </div>
-                          {currentGuidedStep.imageCaption && (
-							<figcaption className="text-xs text-slate-500">
-								<FormattedTutorMessage content={currentGuidedStep.imageCaption} />
-							</figcaption>
-                          )}
-                        </figure>
-                      )}
-					  
-					  {activeStepImageUrl && failedImageUrls[activeStepImageUrl] && (
-						<div className="flex items-center gap-3 flex-wrap">
-						<a
-							href={activeStepImageUrl}
-							target="_blank"
-							rel="noreferrer"
-							className="inline-flex items-center gap-2 text-xs font-semibold text-blue-700 hover:underline"
-						>
-							<ImageIcon className="w-4 h-4" />
-							<span>Open Diagram in New Tab</span>
-							<ExternalLink className="w-3.5 h-3.5" />
-						</a>
-
-					<button
-						type="button"
-						onClick={() =>
-						setFailedImageUrls((prev) => {
-							const next = { ...prev };
-							delete next[activeStepImageUrl];
-							return next;
-						})
-					}
-					className="text-xs font-semibold text-slate-700 hover:underline"
-					>
-						Retry diagram
-					</button>
-					</div>
-					)}
-
-                      {shouldShowVideoOnStep && (
-                        <div className="space-y-2 pt-1">
-                          {embedVideoUrl ? (
-                            <div className="aspect-video w-full overflow-hidden rounded-lg bg-slate-950">
-                              <iframe
-                                src={embedVideoUrl}
-                                title={selectedLesson.Lesson_Title}
-                                className="w-full h-full"
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                allowFullScreen
-                              />
-                            </div>
-                          ) : null}
-                          <a
-                            href={selectedLesson.Video_URL}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline"
-                          >
-                            <PlayCircle className="w-4 h-4" />
-                            <span>Open Video Lesson in New Tab</span>
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        </div>
-                      )}
-
-                      {currentGuidedStep.phase === 'QUIZ' && lessonQuizzes.length > 0 && (
-                        <div className="space-y-4 pt-2 border-t border-slate-200">
-                          {lessonQuizzes.map((q, idx) => {
-                            const chosen = quizAnswers[q.Quiz_ID];
-                            const correct = String(q.Correct_Option).trim().toUpperCase();
-
-                            return (
-                              <div
-                                key={q.Quiz_ID}
-                                className="pb-4 border-b border-slate-200 last:border-b-0 space-y-2.5"
-                              >
-                                <p className="text-sm font-semibold text-slate-900">
-                                  {idx + 1}. {cleanQuizText(q.Question_Text)}
-                                </p>
-                                <div className="space-y-1.5">
-                                  {['A', 'B', 'C', 'D'].map((opt) => {
-                                    const label = q[`Option_${opt}`];
-                                    if (!label) return null;
-                                    const isSelected = chosen === opt;
-                                    let btnStyle = 'bg-white border-slate-200 text-slate-700';
-
-                                    if (quizSubmitted) {
-                                      if (opt === correct) {
-                                        btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold';
-                                      } else if (isSelected && opt !== correct) {
-                                        btnStyle = 'bg-rose-50 border-rose-500 text-rose-900';
-                                      }
-                                    } else if (isSelected) {
-                                      btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-semibold';
-                                    }
-
-                                    return (
-                                      <button
-                                        key={opt}
-                                        type="button"
-                                        disabled={quizSubmitted}
-                                        onClick={() =>
-                                          setQuizAnswers((prev) => ({ ...prev, [q.Quiz_ID]: opt }))
-                                        }
-                                        className={`w-full text-left px-3.5 py-2.5 rounded-lg border text-xs transition ${btnStyle}`}
-                                      >
-                                        <span className="font-bold mr-2">{opt}.</span>
-                                        {cleanQuizText(label)}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-
-                                {quizSubmitted && q.Explanation && (
-                                  <p className="text-xs text-slate-600 border-l-2 border-slate-300 pl-3 py-1">
-                                    <span className="font-bold text-slate-800">Explanation: </span>
-                                    {cleanQuizText(q.Explanation)}
-                                  </p>
-                                )}
-                              </div>
-                            );
-                          })}
-
-                          <button
-                            type="button"
-                            onClick={() => setQuizSubmitted(true)}
-                            className="w-full py-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
-                          >
-                            Check Quiz Answers
-                          </button>
-                        </div>
-                      )}
-
-                      {(worksheetItems.length > 0 || selectedLesson.Mark_Scheme_URL) && (
-                        <div className="border-t border-slate-200 divide-y divide-slate-200 text-xs">
-                          {worksheetItems.map((ws, idx) => (
-                            <a
-                              key={`${ws.url}-${idx}`}
-                              href={ws.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="py-3 flex items-center justify-between gap-2 text-slate-800 hover:text-blue-700 font-medium"
-                            >
-                              <span className="flex items-center gap-2 min-w-0">
-                                <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                                <span className="truncate">{ws.label}</span>
-                              </span>
-                              <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            </a>
-                          ))}
-                          {selectedLesson.Mark_Scheme_URL && (
-                            <a
-                              href={selectedLesson.Mark_Scheme_URL}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="py-3 flex items-center justify-between gap-2 text-slate-800 hover:text-emerald-700 font-medium"
-                            >
-                              <span className="flex items-center gap-2">
-                                <Award className="w-4 h-4 text-emerald-600 shrink-0" />
-                                <span>Mark Scheme PDF</span>
-                              </span>
-                              <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            </a>
-                          )}
-                        </div>
-                      )}
-
-                      {lessonSlides.length > 0 && (
-                        <details className="border-t border-slate-200 pt-3">
-                          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-700 hover:text-blue-700">
-                            Teaching Slides ({lessonSlides.length})
-                          </summary>
-                          <div className="pt-3">
-                            <SlidesSection slides={lessonSlides} compact />
-                          </div>
-                        </details>
-                      )}
+                  {isWaitingForLessonJson ? (
+                    <div className="px-5 py-14 flex flex-col items-center justify-center gap-2 text-slate-500">
+                      <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+                      <p className="text-xs font-semibold">Loading lesson...</p>
                     </div>
+                  ) : (
+                    currentGuidedStep && (
+                      <div className="px-5 py-6 space-y-5">
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
+                            {currentGuidedStep.badge} · {currentGuidedStep.sublabel}
+                          </p>
+                          <h3 className="text-lg font-bold text-slate-950">
+                            <FormattedTutorMessage content={currentGuidedStep.heading} />
+                          </h3>
+                          <p className="text-xs font-semibold text-slate-500">
+                            Part {currentGuidedStep.partNumber} of {currentGuidedStep.totalParts}
+                          </p>
+                        </div>
+
+                        {currentGuidedStep.highlightText && (
+                          <div className="border-l-2 border-blue-600 pl-4 py-0.5 space-y-1">
+                            <span className="block text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
+                              {currentGuidedStep.highlightLabel || 'KEY CONCEPT'}
+                            </span>
+                            <div className="text-sm font-semibold text-slate-900 leading-relaxed">
+                              <FormattedTutorMessage content={currentGuidedStep.highlightText} />
+                            </div>
+                          </div>
+                        )}
+
+                        {currentGuidedStep.body && (
+                          <div className="text-[15px] text-slate-800 leading-loose">
+                            <FormattedTutorMessage content={currentGuidedStep.body} />
+                          </div>
+                        )}
+
+                        {activeStepImageUrl && !failedImageUrls[activeStepImageUrl] && (
+                          <figure className="space-y-2 pt-1">
+                            <div
+                              onClick={() =>
+                                setZoomedImage({
+                                  url: activeStepImageUrl,
+                                  caption: currentGuidedStep.imageCaption || currentGuidedStep.heading
+                                })
+                              }
+                              className="relative group cursor-zoom-in overflow-hidden rounded-lg bg-slate-50 flex items-center justify-center"
+                            >
+                              <img
+                                src={activeStepImageUrl}
+                                alt={currentGuidedStep.imageCaption || currentGuidedStep.heading}
+                                loading="lazy"
+                                onError={() =>
+                                  setFailedImageUrls((prev) => ({
+                                    ...prev,
+                                    [activeStepImageUrl]: true
+                                  }))
+                                }
+                                className="w-full max-h-96 object-contain mx-auto transition-transform duration-200 group-hover:scale-[1.01]"
+                              />
+                              <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900/75 text-white text-[10px] font-semibold">
+                                <ZoomIn className="w-3 h-3" /> Tap to zoom
+                              </span>
+                            </div>
+                            {currentGuidedStep.imageCaption && (
+                              <figcaption className="text-xs text-slate-500">
+                                <FormattedTutorMessage content={currentGuidedStep.imageCaption} />
+                              </figcaption>
+                            )}
+                          </figure>
+                        )}
+
+                        {activeStepImageUrl && failedImageUrls[activeStepImageUrl] && (
+                          <div className="flex items-center gap-3 flex-wrap">
+                            <a
+                              href={activeStepImageUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-2 text-xs font-semibold text-blue-700 hover:underline"
+                            >
+                              <ImageIcon className="w-4 h-4" />
+                              <span>Open Diagram in New Tab</span>
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFailedImageUrls((prev) => {
+                                  const next = { ...prev };
+                                  delete next[activeStepImageUrl];
+                                  return next;
+                                })
+                              }
+                              className="text-xs font-semibold text-slate-700 hover:underline"
+                            >
+                              Retry diagram
+                            </button>
+                          </div>
+                        )}
+
+                        {shouldShowVideoOnStep && (
+                          <div className="space-y-2 pt-1">
+                            {embedVideoUrl ? (
+                              <div className="aspect-video w-full overflow-hidden rounded-lg bg-slate-950">
+                                <iframe
+                                  src={embedVideoUrl}
+                                  title={selectedLesson.Lesson_Title}
+                                  className="w-full h-full"
+                                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                  allowFullScreen
+                                />
+                              </div>
+                            ) : null}
+                            <a
+                              href={selectedLesson.Video_URL}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline"
+                            >
+                              <PlayCircle className="w-4 h-4" />
+                              <span>Open Video Lesson in New Tab</span>
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          </div>
+                        )}
+
+                        {currentGuidedStep.phase === 'QUIZ' && lessonQuizzes.length > 0 && (
+                          <div className="space-y-4 pt-2 border-t border-slate-200">
+                            {lessonQuizzes.map((q, idx) => {
+                              const chosen = quizAnswers[q.Quiz_ID];
+                              const correct = String(q.Correct_Option).trim().toUpperCase();
+
+                              return (
+                                <div
+                                  key={q.Quiz_ID}
+                                  className="pb-4 border-b border-slate-200 last:border-b-0 space-y-2.5"
+                                >
+                                  <p className="text-sm font-semibold text-slate-900">
+                                    {idx + 1}. {cleanQuizText(q.Question_Text)}
+                                  </p>
+                                  <div className="space-y-1.5">
+                                    {['A', 'B', 'C', 'D'].map((opt) => {
+                                      const label = q[`Option_${opt}`];
+                                      if (!label) return null;
+                                      const isSelected = chosen === opt;
+                                      let btnStyle = 'bg-white border-slate-200 text-slate-700';
+
+                                      if (quizSubmitted) {
+                                        if (opt === correct) {
+                                          btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold';
+                                        } else if (isSelected && opt !== correct) {
+                                          btnStyle = 'bg-rose-50 border-rose-500 text-rose-900';
+                                        }
+                                      } else if (isSelected) {
+                                        btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-semibold';
+                                      }
+
+                                      return (
+                                        <button
+                                          key={opt}
+                                          type="button"
+                                          disabled={quizSubmitted}
+                                          onClick={() =>
+                                            setQuizAnswers((prev) => ({ ...prev, [q.Quiz_ID]: opt }))
+                                          }
+                                          className={`w-full text-left px-3.5 py-2.5 rounded-lg border text-xs transition ${btnStyle}`}
+                                        >
+                                          <span className="font-bold mr-2">{opt}.</span>
+                                          {cleanQuizText(label)}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  {quizSubmitted && q.Explanation && (
+                                    <p className="text-xs text-slate-600 border-l-2 border-slate-300 pl-3 py-1">
+                                      <span className="font-bold text-slate-800">Explanation: </span>
+                                      {cleanQuizText(q.Explanation)}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+
+                            <button
+                              type="button"
+                              onClick={() => setQuizSubmitted(true)}
+                              className="w-full py-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
+                            >
+                              Check Quiz Answers
+                            </button>
+                          </div>
+                        )}
+
+                        {(worksheetItems.length > 0 || selectedLesson.Mark_Scheme_URL) && (
+                          <div className="border-t border-slate-200 divide-y divide-slate-200 text-xs">
+                            {worksheetItems.map((ws, idx) => (
+                              <a
+                                key={`${ws.url}-${idx}`}
+                                href={ws.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="py-3 flex items-center justify-between gap-2 text-slate-800 hover:text-blue-700 font-medium"
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                                  <span className="truncate">{ws.label}</span>
+                                </span>
+                                <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              </a>
+                            ))}
+                            {selectedLesson.Mark_Scheme_URL && (
+                              <a
+                                href={selectedLesson.Mark_Scheme_URL}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="py-3 flex items-center justify-between gap-2 text-slate-800 hover:text-emerald-700 font-medium"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+                                  <span>Mark Scheme PDF</span>
+                                </span>
+                                <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              </a>
+                            )}
+                          </div>
+                        )}
+
+                        {lessonSlides.length > 0 && (
+                          <details className="border-t border-slate-200 pt-3">
+                            <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-700 hover:text-blue-700">
+                              Teaching Slides ({lessonSlides.length})
+                            </summary>
+                            <div className="pt-3">
+                              <SlidesSection slides={lessonSlides} compact />
+                            </div>
+                          </details>
+                        )}
+                      </div>
+                    )
                   )}
 
                   {/* Step navigation */}
                   <div className="px-5 py-3.5 flex items-center justify-between gap-3">
                     <button
                       type="button"
-                      disabled={guidedStepIndex === 0}
+                      disabled={guidedStepIndex === 0 || isWaitingForLessonJson}
                       onClick={() => setGuidedStepIndex((prev) => Math.max(0, prev - 1))}
                       className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-bold text-slate-800 transition"
                     >
@@ -2166,18 +2144,20 @@ const fetchPortalData = async (id, accessPin, urlToUse = scriptUrl) => {
                     {guidedStepIndex < guidedSteps.length - 1 ? (
                       <button
                         type="button"
+                        disabled={isWaitingForLessonJson}
                         onClick={() =>
                           setGuidedStepIndex((prev) => Math.min(guidedSteps.length - 1, prev + 1))
                         }
-                        className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition"
+                        className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-bold transition"
                       >
                         Continue →
                       </button>
                     ) : (
                       <button
                         type="button"
+                        disabled={isWaitingForLessonJson}
                         onClick={() => toggleLessonComplete(selectedLesson.Lesson_ID)}
-                        className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
+                        className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold transition"
                       >
                         {completedLessons.includes(selectedLesson.Lesson_ID)
                           ? 'Completed ✓'
